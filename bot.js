@@ -16,23 +16,23 @@ const FIT = {
 const worth = (u) => BY[u.c].cost * [0, 1, 2.9, 9][u.s] * (1 + u.it.length * 0.12) + u.s;
 
 /** Sức mạnh ước lượng của cả đội: giá trị quân cộng thưởng mốc hệ tộc. */
-function power(list) {
+function power(list, augs) {
   let v = 0; for (const u of list) v += worth(u);
-  const n = SIM.traitCount(list); const avg = v / Math.max(1, list.length); let b = 0;
+  const n = SIM.traitCount(list, augs); const avg = v / Math.max(1, list.length); let b = 0;
   for (const t in n) { const l = SIM.traitLevel(t, n[t]); if (l) b += avg * (0.35 + 0.45 * l) * (n[t] >= 4 ? 1.2 : 1); else if (n[t] > 1) b += avg * 0.08; }
   return v + b;
 }
-function bestTeam(units, size, tries) {
+function bestTeam(units, size, tries, augs) {
   const list = units.slice().sort((a, b) => worth(b) - worth(a));
   // Không xếp 2 quân trùng tướng trừ khi thiếu quân
   const uniq = []; const dup = []; const seen = new Set();
   for (const u of list) (seen.has(u.c) ? dup : (seen.add(u.c), uniq)).push(u);
-  let team = [...uniq, ...dup].slice(0, size); let rest = [...uniq, ...dup].slice(size); let best = power(team);
+  let team = [...uniq, ...dup].slice(0, size); let rest = [...uniq, ...dup].slice(size); let best = power(team, augs);
   for (let pass = 0; pass < tries; pass++) {
     let done = true;
     for (let i = 0; i < team.length; i++) for (let j = 0; j < rest.length; j++) {
       const t = team.slice(); t[i] = rest[j];
-      const v = power(t); if (v > best + 0.01) { rest = rest.slice(); rest[j] = team[i]; team = t; best = v; done = false; }
+      const v = power(t, augs); if (v > best + 0.01) { rest = rest.slice(); rest[j] = team[i]; team = t; best = v; done = false; }
     }
     if (done) break;
   }
@@ -83,9 +83,9 @@ const STYLE = [
 ];
 
 function think(G, p, rng) {
-  const { act, all, onBoard } = require('./game.js');
+  const { act, all, onBoard, cap } = require('./game.js');
   const skill = p.bot ? p.skill : 1; const go = (a) => { try { act(G, p.i, a, rng); return true; } catch (e) { return false; } };
-  if (p.offer) go({ t: 'pick', i: rng.int(p.offer.length) });
+  if (p.choice) go({ t: 'aug', i: skill === 0 ? rng.int(3) : bestAug(G, p, rng) });
   const C = p.cfg || STYLE[skill]; const sg = Math.min(6, G.stage) - 1; const danger = p.hp < 35;
   const keep = danger && skill ? 0 : Math.min(C.keep[sg], Math.floor((p.gold + 3) / 10) * 10);
 
@@ -95,9 +95,9 @@ function think(G, p, rng) {
     const one = same.filter((u) => u.s === 1).length;
     let v = c.cost * 0.7;
     if (one === 2) v += 9; else if (same.length) v += 4 + (one ? 1.5 : 0);
-    const cnt = SIM.traitCount([...p.board.filter(Boolean), { c: id }]); const old = SIM.traitCount(p.board.filter(Boolean));
+    const cnt = SIM.traitCount([...p.board.filter(Boolean), { c: id }], p.augs); const old = SIM.traitCount(p.board.filter(Boolean), p.augs);
     for (const t of c.t) { if (SIM.traitLevel(t, cnt[t]) > SIM.traitLevel(t, old[t] || 0)) v += 4; else v += Math.min(3, (cnt[t] - 1) * 0.8); }
-    if (mine.length < p.lvl + 2) v += 3;
+    if (mine.length < cap(p) + 2) v += 3;
     if (G.stage >= 4 && c.cost === 1 && !same.length) v -= 5;
     if (C.noise) v += rng.int(C.noise * 2 + 1) / 2 - C.noise / 2;
     return v;
@@ -125,14 +125,42 @@ function think(G, p, rng) {
   if (skill > 0 && p.lvl < 9 && p.gold > 58 && G.stage >= 4) while (p.gold >= 58 && p.lvl < 9) if (!go({ t: 'xp' })) break;
   shopping();
   const floor = danger && skill ? 2 : C.floor[sg];
-  for (let k = 0; k < 25 && p.gold - ECO.rollCost >= floor && G.stage >= 2; k++) { if (!go({ t: 'roll' })) break; shopping(); }
+  for (let k = 0; k < 30 && (p.free > 0 || (p.gold - ECO.rollCost >= floor && G.stage >= 2)); k++) { if (!go({ t: 'roll' })) break; shopping(); }
 
-  const team = bestTeam(all(p), p.lvl, skill === 0 ? 1 : 4);
+  const team = bestTeam(all(p), cap(p), skill === 0 ? 1 : 4, p.augs);
   place(p, team, rng);
+  // Quân ở hàng chờ đang giữ đồ mà không dùng tới thì bán lấy lại đồ
+  if (skill > 0) p.bench.forEach((u, i) => { if (u && u.it.length && u.s < 3 && all(p).filter((x) => x.c === u.c).length === 1) go({ t: 'sell', z: 'b', i }); });
   if (G.no >= 3) items(p, team, G, skill);
   // Giữ chỗ trống cho vòng sau
   while (p.bench.filter(Boolean).length > 7 && clean());
-  if (onBoard(p) > p.lvl) throw new Error('bot xếp quá số quân');
+  if (onBoard(p) > cap(p)) throw new Error('bot xếp quá số quân');
 }
 
-module.exports = { think, bestTeam, power, FIT };
+/** Chấm lõi: thứ tăng sức cả đội là an toàn, kinh tế thì sớm mới đáng. */
+function bestAug(G, p, rng) {
+  if (p.dice) return rng.int(3); // công cụ đo cân bằng: chọn hú họa để số liệu khách quan
+  const early = G.stage === 2; const n = SIM.traitCount(p.board.filter(Boolean), p.augs); let bi = 0; let bv = -Infinity;
+  p.choice.opts.forEach((id, i) => {
+    const a = D.aug(id); let v = 5 + rng.int(30) / 10;
+    if (a.gold || a.xp || a.interest || a.free) v += early ? 1.5 : -1.5;
+    if (a.units || a.twin) v += early ? 1 : 0;
+    if (a.cap) v += 3; if (a.items) v += 1.5; if (a.heal) v += p.hp < 45 ? 2 : -1;
+    if (a.t) { const c = n[a.t] || 0; v += c && SIM.traitLevel(a.t, c + a.tr) > SIM.traitLevel(a.t, c) ? 3 : -3; }
+    if (v > bv) { bv = v; bi = i; }
+  });
+  return bi;
+}
+/** Phiên chợ: lấy tướng đang cần, đồ hợp vai. */
+function choose(G, p, rng) {
+  const mine = [...p.board, ...p.bench].filter(Boolean); let bi = -1; let bv = -Infinity;
+  G.fair.slots.forEach((s, i) => {
+    if (s.by !== null) return; const c = BY[s.c]; const same = mine.filter((u) => u.c === s.c && u.s === 1).length;
+    let v = c.cost + (same === 2 ? 6 : same ? 2 : 0) + rng.int(20) / 10 + (p.skill === 0 ? rng.int(60) / 10 : 0);
+    if (!ITEM[s.it].part) v += Math.max(0, ...mine.map((u) => (FIT[BY[u.c].role] || {})[s.it] || 0)) / 3;
+    if (v > bv) { bv = v; bi = i; }
+  });
+  return bi;
+}
+
+module.exports = { think, choose, bestTeam, power, FIT };

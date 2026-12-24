@@ -7,6 +7,7 @@
   const V = {
     units: null,      // lúc xếp quân: { board: [28], bench: [9] } mỗi ô [tướng, sao, đồ, mã] hoặc null
     fight: null,      // lúc đánh: xem startFight
+    fair: null,       // phiên chợ: { slots, t0, open, hover, names }
     own: true,        // đang xem bàn của mình (cho kéo thả)
     drag: null,       // { z, i, x, y }
     hover: null,      // ô đang rê tới khi kéo
@@ -35,7 +36,7 @@
   }
   /** Quân dưới con trỏ (kể cả khi bấm vào thân, cao hơn ô). */
   function unitAt(x, y) {
-    const list = (V.fight ? [...V.fight.spots, ...planSpots().filter((q) => q.z === 'b')] : planSpots()).slice().sort((a, b) => b.y - a.y);
+    const list = (V.fight || V.fair ? [...(V.fight ? V.fight.spots : []), ...planSpots().filter((q) => q.z === 'b')] : planSpots()).slice().sort((a, b) => b.y - a.y);
     return list.find((s) => Math.abs(s.x - x) < 0.42 * w * s.k && y < s.y + 0.22 * w && y > s.y - 0.95 * w * s.k) || null;
   }
   function planSpots() {
@@ -116,10 +117,31 @@
     if (V.drag) { const s = planSpots().find((q) => q.z === V.drag.z && q.i === V.drag.i); if (s) sprite(s.u[0], V.drag.x, V.drag.y + w * 0.3, { s: s.u[1], rot: 0.04 }); }
   }
 
+  /* ---------- Phiên chợ: tướng cầm đồ đi vòng quanh trống đồng ---------- */
+  function fairSpots(now) {
+    const F = V.fair; const n = F.slots.length; const cy = oy + (3.5 * DY + 0.5) * w; const R = 2.95 * w; const spin = V.calm ? 0 : (now - F.t0) / 1000 * 0.24;
+    return F.slots.map((s, i) => { const a = i * TAU / n + spin; return { i, s, x: W / 2 + Math.cos(a) * R, y: cy + Math.sin(a) * R * 0.74, right: Math.sin(a) > 0 }; });
+  }
+  function fairAt(x, y) {
+    const f = fairSpots(performance.now()).filter((s) => s.s.by === null).sort((a, b) => b.y - a.y).find((s) => Math.abs(s.x - x) < 0.55 * w && y < s.y + 0.32 * w && y > s.y - 1.4 * w);
+    return f ? f.i : -1;
+  }
+  function drawFair(now) {
+    for (const p of fairSpots(now).sort((a, b) => a.y - b.y)) {
+      const taken = p.s.by !== null; const hot = !taken && V.fair.hover === p.i; const pulse = V.calm ? 0.5 : 0.5 + 0.5 * Math.sin(now / 260 + p.i);
+      if (!taken) disc(p.x, p.y + w * 0.05, w * (hot ? 0.58 : 0.5), V.fair.open ? '#ffd76a' : '#f4ecd8', V.fair.open ? 0.35 + 0.25 * pulse : 0.16);
+      const h = sprite(p.s.c, p.x, p.y, { s: hot ? 3 : 1, alpha: taken ? 0.28 : 1, flip: p.right, dy: taken || V.calm ? 0 : -Math.abs(Math.sin(now / 170 + p.i)) * w * 0.05 });
+      g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = 3.4; g.strokeStyle = '#1a0d08';
+      if (taken) { g.font = `800 ${w * 0.19}px "Segoe UI",system-ui,sans-serif`; g.strokeText(V.fair.names[p.s.by], p.x, p.y - w * 0.35); g.fillStyle = '#ffe08a'; g.fillText(V.fair.names[p.s.by], p.x, p.y - w * 0.35); continue; }
+      const z = w * (hot ? 0.5 : 0.42); const y = p.y - h * 0.86 - z; g.beginPath(); g.arc(p.x, y + z / 2, z * 0.68, 0, TAU); g.fillStyle = '#1b0f0ae6'; g.fill(); g.strokeStyle = '#f0b93a'; g.lineWidth = 1.8; g.stroke();
+      const im = ART.icon(p.s.it); if (im.complete && im.naturalWidth) g.drawImage(im, p.x - z / 2, y, z, z);
+    }
+  }
+
   /* ---------- Cảnh đánh ---------- */
   /** f: gói trận từ server, side: phía của người đang xem (0 đội nhà, 1 đội khách), t0: giờ bắt đầu đánh (giờ máy này) */
   function startFight(f, side, t0, speed) {
-    const S = SIM.create([f.A, f.B], { seed: f.seed, stage: f.stage, rec: false });
+    const S = SIM.create([f.A, f.B], { seed: f.seed, stage: f.stage, aug: f.aug, rec: false });
     V.fight = { S, side, flip: side === 1, t0, speed, tf: 0, vis: S.units.map(() => ({})), fx: [], num: [], spots: [], over: false, f };
     catchUp(V.fight, performance.now());
   }
@@ -227,8 +249,8 @@
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(bg, 0, 0); g.restore();
     g.save();
     if (shake > 0.02) { g.translate(Math.sin(now * 0.09) * shake * w * 0.07, Math.cos(now * 0.11) * shake * w * 0.05); shake *= 0.9; }
-    if (V.fight) {
-      catchUp(V.fight, now); drawFight(V.fight);
+    if (V.fight || V.fair) {
+      if (V.fight) { catchUp(V.fight, now); drawFight(V.fight); } else drawFair(now);
       if (V.units) { const b = V.units; V.units = { board: [], bench: b.bench }; drawPlan(now); V.units = b; }
     } else drawPlan(now);
     g.restore();
@@ -236,6 +258,6 @@
 
   window.VIEW = Object.assign(V, {
     init(el) { cv = el; g = cv.getContext('2d'); new ResizeObserver(resize).observe(cv.parentElement); resize(); },
-    draw, slot, unitAt, startFight, benchSpots: () => planSpots().filter((s) => s.z === 'b'), slotAt, scale: () => w,
+    draw, slot, unitAt, startFight, fairAt, benchSpots: () => planSpots().filter((s) => s.z === 'b'), slotAt, scale: () => w,
   });
 })();

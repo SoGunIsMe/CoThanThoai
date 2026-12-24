@@ -3,7 +3,7 @@
  *   - chỉ dùng + - * / và số ngẫu nhiên có hạt giống, không dùng Math.sin/pow/random hay giờ máy
  *   - server chạy một mạch để biết kết quả, trình duyệt chạy từng nhịp để vẽ
  *
- *   const S = SIM.create([doiNha, doiKhach], { seed, stage, rec })
+ *   const S = SIM.create([doiNha, doiKhach], { seed, stage, rec, aug: [loiNha, loiKhach] })
  *   while (!S.over) SIM.step(S)      // S.win = 0 | 1 | -1 (hòa)
  *
  * Mỗi quân đầu vào: { c: tướng, s: sao, it: [đồ], r: 0..3 (0 là hàng đầu), k: cột 0..6, u: mã quân }
@@ -46,13 +46,15 @@
   const ev = (S, e) => { if (S.rec) S.ev.push(e); };
 
   /* ---------- Hệ tộc ---------- */
-  function traitCount(units) {
+  /** Đếm tướng khác nhau theo hệ. augs: danh sách lõi, Ấn cộng thêm vào hệ đã có ít nhất 1 tướng. */
+  function traitCount(units, augs) {
     const seen = new Set(); const n = {};
     for (const u of units) {
       if (seen.has(u.c)) continue;
       seen.add(u.c);
       for (const t of D.BY[u.c].t) n[t] = (n[t] || 0) + 1;
     }
+    for (const id of augs || []) { const a = D.aug(id); if (a.t && n[a.t]) n[a.t] += a.tr; }
     return n;
   }
   const traitLevel = (t, n) => { let l = 0; for (const a of D.TRAITS[t].at) if (n >= a) l++; return l; };
@@ -105,17 +107,40 @@
     if (S.lv[u.team].tien) u.mana = Math.min(u.mmax, u.mana + D.TRAITS.tien.v.m[S.lv[u.team].tien - 1]);
   }
 
+  /** Lõi có tác dụng trong trận. */
+  function applyAugs(S, u) {
+    if (u.mob) return;
+    const row = u.team === 0 ? ((u.cell / COLS) | 0) - 4 : 3 - ((u.cell / COLS) | 0);
+    const give = (a) => {
+      for (const k in a.st || {}) u.perm[k] += a.st[k];
+      if (a.hp) { const m = Math.round(u.max * a.hp / 100); u.max += m; u.hp += m; }
+    };
+    let cut = 0; let mana = 0;
+    for (const id of S.aug[u.team]) {
+      const a = D.aug(id); give(a);
+      if (a.front && row < 2) give(a.front);
+      if (a.back && row >= 2) give(a.back);
+      if (a.team) u.perm.amp += a.team * Object.values(S.lv[u.team]).filter((l) => l > 0).length;
+      cut += a.mcut || 0; mana += a.mana || 0;
+    }
+    if (cut) u.mmax = Math.max(20, Math.round(u.mmax * (1 - cut / 100)));
+    u.mana = Math.min(u.mmax, u.mana + mana);
+    for (const id of S.aug[u.team]) { const a = D.aug(id); if (a.sh) shield(S, u, u, u.max * a.sh / 100, 8, true); }
+  }
+
   function create(teams, opt) {
     const S = {
       t: 0, seed: (opt.seed >>> 0) || 1, stage: opt.stage || 2, rec: !!opt.rec, ev: [], units: [], occ: new Array(N).fill(null),
       q: [], order: [], lv: [{}, {}], over: false, win: -1, loot: [0, 0], cnt: [{}, {}],
+      aug: [(opt.aug && opt.aug[0]) || [], (opt.aug && opt.aug[1]) || []], rez: [0, 0], rally: [0, 0],
     };
+    for (let t = 0; t < 2; t++) for (const id of S.aug[t]) { S.rez[t] += D.aug(id).rez || 0; S.rally[t] += D.aug(id).rally || 0; }
     teams.forEach((list, team) => {
-      S.cnt[team] = traitCount(list);
+      S.cnt[team] = traitCount(list, S.aug[team]);
       for (const t in S.cnt[team]) S.lv[team][t] = traitLevel(t, S.cnt[team][t]);
       for (const d of list) makeUnit(S, team, d, toCell(team, d.r, d.k));
     });
-    for (const u of S.units) applyTraits(S, u);
+    for (const u of S.units) { applyTraits(S, u); applyAugs(S, u); }
     for (const u of S.units) recalc(u);
     // Thứ tự hành động xáo ngẫu nhiên để không đội nào được lợi
     S.order = S.units.slice();
@@ -223,12 +248,15 @@
 
   function kill(S, src, v) {
     v.hp = 0; v.sh = []; v.dots = []; v.mods = []; v.cast = 0; v.dirty = true; v.stun = 0;
-    if (v.T.am && !v.revived) { // Âm Phủ: gục rồi đứng dậy tại chỗ
-      v.revived = true; v.down = S.t + sec(1.3); v.mv = null;
+    const am = v.T.am ? D.TRAITS.am.v.h[v.T.am - 1] : 0; const rez = !am && !v.summon && !v.revived && S.rez[v.team] > 0;
+    if ((am || rez) && !v.revived) { // Âm Phủ hoặc lõi Tứ Bất Tử: gục rồi đứng dậy tại chỗ
+      if (rez) S.rez[v.team]--;
+      v.back = rez ? 50 : am; v.revived = true; v.down = S.t + sec(1.3); v.mv = null;
       ev(S, { k: 'down', v: v.i });
     } else {
       v.dead = true; if (S.occ[v.cell] === v) S.occ[v.cell] = null;
       ev(S, { k: 'die', v: v.i });
+      if (S.rally[v.team] && !v.summon) for (const m of mates(S, v)) heal(S, null, m, m.max * S.rally[v.team] / 100, true);
     }
     if (src && src.team !== v.team && src.T.yeu) grow(src, 'amp', D.TRAITS.yeu.v.a[src.T.yeu - 1]);
   }
@@ -385,7 +413,7 @@
     if (u.dead) return;
     if (u.down) {
       if (S.t < u.down) return;
-      u.down = 0; u.hp = Math.round(u.max * D.TRAITS.am.v.h[u.T.am - 1] / 100); u.dirty = true;
+      u.down = 0; u.hp = Math.round(u.max * u.back / 100); u.dirty = true;
       ev(S, { k: 'rise', v: u.i });
     }
     for (let i = u.mods.length - 1; i >= 0; i--) if (u.mods[i].until <= S.t) { u.mods.splice(i, 1); u.dirty = true; }

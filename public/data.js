@@ -132,7 +132,7 @@
     hp: 100, gold: 4, bench: 9, itemMax: 3, rollCost: 2, xpCost: 4, xpGain: 4, maxLevel: 9,
     xp: [0, 2, 2, 6, 10, 20, 36, 48, 72],          // xp[l] = kinh nghiệm để từ cấp l lên l+1
     odds: [null, [100, 0, 0, 0, 0], [100, 0, 0, 0, 0], [75, 25, 0, 0, 0], [55, 30, 15, 0, 0], [45, 33, 20, 2, 0], [30, 40, 25, 5, 0], [19, 30, 36, 14, 1], [16, 22, 32, 25, 5], [10, 16, 25, 34, 15]],
-    pool: [0, 21, 18, 14, 10, 9],                  // số bản mỗi tướng theo giá, dùng chung cả bàn
+    pool: [0, 18, 15, 12, 9, 8],                  // số bản mỗi tướng theo giá, dùng chung cả bàn
     base: [0, 2, 3, 4, 5],                         // vàng cơ bản mấy vòng đầu, sau đó 5
     interest: 5, streak: [0, 0, 1, 1, 2, 3],
     dmg: [0, 0, 2, 5, 7, 10, 13, 17],              // sát thương thua theo chặng, cộng số địch còn sống
@@ -152,7 +152,61 @@
   };
   const STAR = { hp: [1, 1.8, 3.24], ad: [1, 1.5, 2.25] };
   const ROUNDS = (stage) => (stage === 1 ? 3 : 6);
-  const GIFT_ROUND = 4; // vòng x-4: chọn 1 trong 3 mảnh đồ
+  // Phiên chợ: vòng x-4, tướng cầm đồ đi vòng quanh, ai ít máu chọn trước
+  const FAIR = {
+    round: 4, intro: 2600, wave: 5000, // mili giây
+    costs: { 2: [1, 1, 2, 2, 2, 3, 3, 1, 3], 3: [2, 2, 3, 3, 3, 2, 3, 1, 4], 4: [3, 3, 3, 4, 4, 3, 4, 2, 4], 5: [4, 4, 5, 4, 4, 5, 4, 3, 5] },
+    full: 5, // từ chặng này tướng cầm đồ đã ghép sẵn
+  };
+
+  /*
+   * Lõi. k: bậc 0 Bạc, 1 Vàng, 2 Ngũ Sắc. ic: hình dùng lại từ đồ (item:) hoặc hệ (trait:).
+   * Nhận một lần: gold, xp, parts (mảnh), items (đồ ghép sẵn), heal (máu người chơi), units [giá,...], twin (số bản sao)
+   * Lâu dài: interest (lãi tối đa), free (lượt đổi tướng miễn phí mỗi vòng), xpUp, cap (thêm chỗ trên bàn), tr (cộng vào hệ tộc)
+   * Trong trận: st (cộng chỉ số cả đội), hp (% máu), front/back (chỉ 2 hàng đầu / 2 hàng sau), sh (% khiên), mcut (% bớt năng lượng), team, rally, rez
+   */
+  const A = (id, k, n, ic, o, d) => Object.assign({ id, k, n, ic, d }, o);
+  const AUGS = [
+    A('haubao', 0, 'Hầu Bao', 'item:holo', { gold: 10 }, 'Nhận ngay 10 vàng.'),
+    A('khaitam', 0, 'Khai Tâm', 'item:bua', { xp: 10 }, 'Nhận ngay 10 kinh nghiệm.'),
+    A('ganhdo', 0, 'Gánh Đồ', 'item:riu', { parts: 2 }, 'Nhận 2 mảnh đồ ngẫu nhiên.'),
+    A('banduong', 0, 'Bạn Đường', 'item:cung', { units: [3], gold: 6 }, 'Nhận 1 tướng giá 3 vàng và 6 vàng.'),
+    A('doitay', 0, 'Mau Tay', 'item:quatmo', { free: 1 }, 'Mỗi vòng được đổi tướng miễn phí 1 lần.'),
+    A('luongkho', 0, 'Lương Khô', 'item:banh', { heal: 18, gold: 6 }, 'Hồi 18 máu cho bạn và nhận 6 vàng.'),
+    A('traumong', 0, 'Trâu Mộng', 'item:banhchung', { hp: 9 }, 'Cả đội thêm 9% máu tối đa.'),
+    A('vuotsac', 0, 'Vuốt Sắc', 'item:nanhho', { st: { adp: 14 } }, 'Cả đội thêm 14% sức đánh.'),
+    A('channhanh', 0, 'Nhanh Như Sóc', 'item:cungthantoc', { st: { asp: 12 } }, 'Cả đội thêm 12% tốc đánh.'),
+    A('khicong', 0, 'Khí Công', 'item:ngoc', { st: { ap: 20 } }, 'Cả đội thêm 20 sức mạnh phép.'),
+    A('daday', 0, 'Da Dày', 'item:mai', { st: { ar: 14, mr: 14 } }, 'Cả đội thêm 14 giáp và 14 kháng phép.'),
+    A('nuocsuoi', 0, 'Nước Suối', 'item:nuoc', { mana: 15 }, 'Cả đội vào trận có thêm 15 năng lượng.'),
+
+    A('phuho', 1, 'Phú Hộ', 'item:holo', { gold: 16, interest: 7 }, 'Nhận 16 vàng. Lãi tối đa mỗi vòng tăng từ 5 lên 7.'),
+    A('hocgioi', 1, 'Học Một Biết Mười', 'item:homenh', { xp: 8, xpUp: 2 }, 'Nhận 8 kinh nghiệm. Mỗi lần mua kinh nghiệm được thêm 2.'),
+    A('thoren', 1, 'Thợ Rèn', 'item:buaongdung', { items: 1, parts: 2 }, 'Nhận 1 món đồ đã ghép và 2 mảnh đồ ngẫu nhiên.'),
+    A('chodem', 1, 'Chợ Đêm', 'item:quatmo', { free: 2 }, 'Mỗi vòng được đổi tướng miễn phí 2 lần.'),
+    A('songsinh', 1, 'Song Sinh', 'item:guongdong', { twin: 2, gold: 8 }, 'Chọn ngẫu nhiên 1 tướng 1 sao giá tới 3 vàng bạn đang có, nhận thêm 2 bản của nó và 8 vàng.'),
+    A('an1', 1, 'Ấn', '', { tr: 1, parts: 1, gold: 6 }, ''),
+    A('dongtam', 1, 'Trăm Họ Một Lòng', 'trait:tien', { team: 3 }, 'Mỗi hệ tộc đang kích hoạt giúp cả đội gây thêm 3% sát thương.'),
+    A('maulua', 1, 'Máu Lửa', 'item:huyetdao', { st: { adp: 14, ls: 10 } }, 'Cả đội thêm 14% sức đánh và hồi máu bằng 10% sát thương gây ra.'),
+    A('thanhluy', 1, 'Thành Cổ Loa', 'trait:ho', { front: { st: { ar: 20, mr: 20 }, hp: 10 } }, 'Quân xếp ở 2 hàng đầu thêm 20 giáp, 20 kháng phép và 10% máu tối đa.'),
+    A('xatran', 1, 'Trận Nỏ', 'trait:xa', { back: { st: { asp: 15, adp: 15, ap: 20 } } }, 'Quân xếp ở 2 hàng sau thêm 15% tốc đánh, 15% sức đánh và 20 sức mạnh phép.'),
+    A('songdai', 1, 'Lá Lành Đùm Lá Rách', 'item:lada', { rally: 13 }, 'Mỗi khi một đồng đội gục, cả đội hồi 13% máu tối đa.'),
+    A('khientroi', 1, 'Khiên Trời', 'item:ruavang', { sh: 27 }, 'Đầu trận cả đội nhận khiên bằng 27% máu tối đa trong 8 giây.'),
+
+    A('themcho', 2, 'Chiêu Hiền', 'item:trongdong', { cap: 1, gold: 8 }, 'Bạn được đặt thêm 1 quân trên bàn. Nhận 8 vàng.'),
+    A('ruongthan', 2, 'Rương Thần', 'item:thuanthien', { items: 2, parts: 2 }, 'Nhận 2 món đồ đã ghép và 2 mảnh đồ ngẫu nhiên.'),
+    A('longmach', 2, 'Long Mạch', 'item:ngoclong', { gold: 34 }, 'Nhận ngay 34 vàng.'),
+    A('an2', 2, 'Đại Ấn', '', { tr: 2, parts: 2, gold: 10 }, ''),
+    A('giangthe', 2, 'Thần Tiên Giáng Thế', 'trait:tien', { units: [5, 4], gold: 12 }, 'Nhận 1 tướng giá 5 vàng, 1 tướng giá 4 vàng và 12 vàng.'),
+    A('batxu', 2, 'Tứ Bất Tử', 'trait:am', { rez: 2 }, 'Mỗi trận, 2 quân đầu tiên gục ngã sẽ sống lại với 50% máu.'),
+    A('thanluc', 2, 'Thần Lực', 'trait:dung', { hp: 11, st: { adp: 14, ap: 14 } }, 'Cả đội thêm 11% máu tối đa, 14% sức đánh và 14 sức mạnh phép.'),
+    A('thongthien', 2, 'Hô Phong Hoán Vũ', 'trait:thien', { mcut: 22 }, 'Cả đội cần ít hơn 22% năng lượng để tung chiêu.'),
+  ];
+  const AUG_ROUNDS = { '2-1': [45, 45, 10], '3-2': [30, 50, 20], '4-2': [25, 50, 25] }; // tỉ lệ ra bậc Bạc, Vàng, Ngũ Sắc
+  const AUG_TIER = ['Bạc', 'Vàng', 'Ngũ Sắc'];
+  const AUG = {}; AUGS.forEach((a) => { AUG[a.id] = a; });
+  /** Lõi theo mã. Ấn hệ tộc có dạng "an1:lac". */
+  const aug = (id) => { const [k, t] = id.split(':'); const a = AUG[k]; return t ? Object.assign({}, a, { id, n: `${a.n} ${TRAITS[t].n}`, ic: `trait:${t}`, t, d: `Hệ ${TRAITS[t].n} luôn được tính thêm ${a.tr} tướng khi trên bàn có ít nhất 1 tướng hệ này. Nhận thêm ${a.parts} mảnh đồ và ${a.gold} vàng.` }) : a; };
 
   const BY = {}; [...CHAMPS, ...MOBS].forEach((c) => { BY[c.id] = c; });
   const ITEM = {}; ITEMS.forEach((i) => { ITEM[i.id] = i; });
@@ -161,5 +215,5 @@
   const sellPrice = (id, star) => { const c = BY[id].cost; return star === 1 ? c : c * (star === 2 ? 3 : 9) - (c > 1 ? 1 : 0); };
   const copies = (star) => (star === 1 ? 1 : star === 2 ? 3 : 9);
 
-  return { TRAITS, CHAMPS, MOBS, PARTS, ITEMS, ITEM, BY, ECO, PVE, STAR, ROUNDS, GIFT_ROUND, combine, sellPrice, copies };
+  return { TRAITS, CHAMPS, MOBS, PARTS, ITEMS, ITEM, BY, ECO, PVE, STAR, ROUNDS, FAIR, AUGS, AUG_ROUNDS, AUG_TIER, aug, combine, sellPrice, copies };
 });

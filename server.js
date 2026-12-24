@@ -69,7 +69,8 @@ function push(room, conn) {
     game: g && {
       phase: g.phase, stage: g.stage, round: g.round, no: g.no, at: g.at, until: g.until, speed: g.speed, pve: G0.isPve(g),
       players: g.players.map(G0.pub), mine: me >= 0 ? G0.priv(g.players[me]) : null,
-      fights: g.fights.map((f) => ({ a: f.a, b: f.b, ghost: f.ghost, seed: f.seed, A: f.A, B: f.B, stage: f.stage })),
+      fights: g.fights.map((f) => ({ a: f.a, b: f.b, ghost: f.ghost, seed: f.seed, A: f.A, B: f.B, aug: f.aug, stage: f.stage })),
+      fair: g.fair && { slots: g.fair.slots, waves: g.fair.waves, wave: g.fair.wave, done: g.fair.done },
     },
   });
 }
@@ -95,7 +96,7 @@ setInterval(() => {
     if (!room.game || freeze(room)) continue;
     let moved = false;
     try { moved = G0.tick(room.game, rng, now()); } catch (e) { console.error(`Phòng ${room.code}:`, e); room.hold = true; changed(room); continue; }
-    if (moved) changed(room, room.game.phase !== 'fight');
+    if (moved) changed(room, room.game.phase === 'plan' || room.game.phase === 'end');
     else if (room.dirty.size) { // thay đổi lặt vặt của người khác: gom lại gửi
       const list = [...room.dirty].map((i) => G0.pub(room.game.players[i])); room.dirty.clear();
       for (const c of room.conns) write(c, { k: 'pub', list, ...talk(room, c) });
@@ -124,6 +125,7 @@ function loadRooms() {
     try {
       const data = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (Date.now() - data.touched > KEEP_DAYS * 864e5) { fs.unlinkSync(file); continue; }
+      if (data.game) G0.upgrade(data.game, rng);
       rooms.set(data.code, Object.assign(makeRoom(data.code), data));
     } catch (e) { console.error(`Bỏ qua file lưu hỏng ${f}:`, e.message); }
   }
@@ -211,7 +213,8 @@ const api = {
     if (!room.game) bad('Ván chưa bắt đầu.');
     if (room.stop) bad('Đang tạm dừng.');
     G0.act(room.game, me, b.action, rng);
-    const p = room.game.players[me]; room.touched = Date.now(); room.dirty.add(me);
+    const p = room.game.players[me]; room.touched = Date.now();
+    if (b.action.t === 'pick') changed(room, false); else room.dirty.add(me); // phiên chợ: ai cũng phải thấy ngay con nào vừa bị lấy
     return { p: G0.pub(p), mine: G0.priv(p), no: room.game.no };
   },
   chat(b) {

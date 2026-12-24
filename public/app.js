@@ -1,7 +1,7 @@
 'use strict';
 /* Giao diện: nhận trạng thái từ server, gửi lệnh, nối kéo thả với canvas. Luật nằm ở game.js, trận đánh ở sim.js. */
 (function () {
-  const { TRAITS, CHAMPS, PARTS, ITEM, ITEMS, BY, ECO, PVE, ROUNDS, GIFT_ROUND } = DATA;
+  const { TRAITS, CHAMPS, PARTS, ITEM, ITEMS, BY, ECO, PVE, ROUNDS, FAIR, AUG_TIER } = DATA;
   const $ = (q, el = document) => el.querySelector(q);
   const app = $('#app'); const dlg = $('#dlg'); const tip = $('#tip');
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,7 +10,7 @@
 
   let code = null; let tok = ''; let es = null;
   let S = null; let G = null; let view = 0; let skew = 0;
-  let log = []; let chat = []; let feed = []; let gameId = -1; let fightKey = ''; let shownEnd = -1; let hoverUnit = null; let moving = 0;
+  let log = []; let chat = []; let feed = []; let gameId = -1; let fightKey = ''; let shownEnd = -1; let hoverUnit = null; let hideAug = false; let waveKey = '';
 
   /* ---------- Tiện ích ---------- */
   const store = { get(k, b = localStorage) { try { return b.getItem(k); } catch (e) { return null; } }, set(k, v, b = localStorage) { try { v === null ? b.removeItem(k) : b.setItem(k, v); } catch (e) { /* trình duyệt chặn lưu */ } } };
@@ -60,6 +60,8 @@
   }
   const srv = () => Date.now() + skew;
   const live = () => G && S.me >= 0 && G.players[S.me].alive && G.phase !== 'end';
+  const augIcon = (id) => { const [k, v] = DATA.aug(id).ic.split(':'); return k === 'item' ? ART.item(v) : ART.trait(v); };
+  const counts = (p) => SIM.traitCount(p.board.filter(Boolean).map((u) => ({ c: u[0] })), p.augs);
 
   /* ---------- Chú thích ---------- */
   const nums = (d, v, l) => esc(d).replace(/\{(\w)\}/g, (_, k) => v[k].map((x, i) => (i === l ? `<em>${x}</em>` : x)).join('/').replace(/^(<em>)?([\d.]+)(<\/em>)?(\/\2)+$/, '$2').replace(/\./g, ','));
@@ -67,7 +69,7 @@
   const chips = (c) => c.t.map((t) => TRAITS[t].n).join(' · ');
   const TIP = {
     trait(id) {
-      const t = TRAITS[id]; const p = G && G.players[view]; const on = new Set(p ? p.board.filter(Boolean).map((u) => u[0]) : []); const n = CHAMPS.filter((c) => c.t.includes(id) && on.has(c.id)).length; const l = SIM.traitLevel(id, n);
+      const t = TRAITS[id]; const p = G && G.players[view]; const on = new Set(p ? p.board.filter(Boolean).map((u) => u[0]) : []); const n = (p && counts(p)[id]) || 0; const l = SIM.traitLevel(id, n);
       return `<b class="nm">${t.n}</b><span class="muted">${t.kind}, mốc ${t.at.join(' / ')} tướng khác nhau</span><span>${nums(t.d, t.v, l - 1)}</span><div class="who">${CHAMPS.filter((c) => c.t.includes(id)).map((c) => `<span class="k${c.cost} ${on.has(c.id) ? 'on' : ''}">${ART.champ(c.id)}</span>`).join('')}</div>`;
     },
     item(id) {
@@ -76,9 +78,10 @@
     },
     champ(id) { const c = BY[id]; return `<b class="nm">${c.n}</b><span class="muted">${chips(c)}</span>${skill(c, 0)}<div class="tl"><span>${c.hp} máu</span><span>${c.ad} sức đánh</span><span>tầm ${c.rg}</span></div>`; },
   };
+  TIP.aug = (id) => { const a = DATA.aug(id); return `<b class="nm">${a.n}</b><span class="muted">Lõi ${AUG_TIER[a.k]}</span><span>${esc(a.d)}</span>`; };
   const skill = (c, s) => (c.sk ? `<span><b>${c.sk.n}</b> <span class="muted">(${c.m[1]} năng lượng)</span>. ${nums(c.sk.d, c.sk.v, s)}</span>` : '');
   function showTip(el) {
-    const [k, id] = el.dataset.tip.split(':'); tip.innerHTML = TIP[k](id); tip.hidden = false;
+    const at = el.dataset.tip.indexOf(':'); tip.innerHTML = TIP[el.dataset.tip.slice(0, at)](el.dataset.tip.slice(at + 1)); tip.hidden = false;
     const r = el.getBoundingClientRect(); const t = tip.getBoundingClientRect(); let x = r.right + 8; if (x + t.width > innerWidth - 6) x = r.left - t.width - 8; if (x < 6) x = Math.max(6, Math.min(innerWidth - t.width - 6, r.left));
     let y = r.top; if (y + t.height > innerHeight - 6) y = innerHeight - t.height - 6; if (el.closest('.shop')) y = r.top - t.height - 8;
     if (el.closest('.shop')) x = Math.max(6, Math.min(innerWidth - t.width - 6, r.left));
@@ -115,7 +118,7 @@
   /* ---------- Bàn chơi ---------- */
   function skeleton() {
     app.innerHTML = `<div class="game"><header class="top"><div class="stage"></div><div class="clock"><span class="ph"></span><div class="bar"><i></i></div><b class="num"></b></div><div class="end"></div></header>
-      <aside class="left"><div class="box traits" aria-label="Hệ tộc"></div><div class="box"><h3>Đồ của bạn</h3><div class="bag"></div></div></aside>
+      <aside class="left"><div class="box augs" aria-label="Lõi" hidden></div><div class="box traits" aria-label="Hệ tộc"></div><div class="box"><h3>Đồ của bạn</h3><div class="bag"></div></div></aside>
       <section class="arena" aria-label="Bàn cờ"><canvas id="cv"></canvas><div class="over"></div><div class="banner" role="status"></div></section>
       <aside class="right"><div class="folk"></div><div class="box stats"><h3>Sát thương</h3><div class="dmg"></div></div><div class="box talk"><ol class="log" tabindex="0" aria-label="Tin nhắn"></ol>${S.me >= 0 ? '<form data-form="chat"><input id="chat" maxlength="200" placeholder="Nhắn tin, Enter để gửi" aria-label="Tin nhắn" autocomplete="off"></form>' : ''}</div></aside>
       <section class="shop" aria-label="Cửa hàng"></section></div>`;
@@ -123,8 +126,11 @@
   }
   const rival = (i) => { const f = G.fights.find((x) => x.a === i || (x.b === i && !x.ghost)); return f ? { f, side: f.a === i ? 0 : 1, foe: f.a === i ? f.b : f.a } : null; };
 
+  /** Đang tới lượt mình chọn ở phiên chợ? */
+  const myWave = () => !!(G.fair && live() && G.fair.done[S.me] === undefined && G.fair.waves.slice(0, G.fair.wave + 1).some((w) => w.includes(S.me)));
   function sync() {
     const p = G.players[view]; VIEW.own = view === S.me;
+    VIEW.fair = G.phase === 'fair' ? { slots: G.fair.slots, t0: performance.now() + (G.at - srv()), open: myWave(), hover: VIEW.fair ? VIEW.fair.hover : -1, names: G.players.map((q) => q.name) } : null;
     if (G.phase === 'fight') {
       const r = rival(view); const key = r ? `${gameId}:${G.no}:${r.f.seed}:${r.side}` : '';
       if (r && key !== fightKey) { fightKey = key; VIEW.startFight(r.f, r.side, performance.now() + (G.at + INTRO - srv()), G.speed); VIEW.fight.said = srv() - G.at > INTRO + 1500; $('.dmg')._h = null; }
@@ -139,7 +145,7 @@
     if (!$('.game') || app._me !== S.me) skeleton();
     if (!G.players[view]) view = 0;
     sync();
-    const pips = Array.from({ length: ROUNDS(G.stage) }, (_, i) => { const r = i + 1; return `<li class="${PVE[`${G.stage}-${r}`] ? 'pve' : ''} ${r === GIFT_ROUND && G.stage > 1 ? 'gift' : ''} ${r < G.round ? 'done' : r === G.round ? 'on' : ''}"></li>`; }).join('');
+    const pips = Array.from({ length: ROUNDS(G.stage) }, (_, i) => { const r = i + 1; return `<li class="${PVE[`${G.stage}-${r}`] ? 'pve' : ''} ${r === FAIR.round && G.stage > 1 ? 'gift' : ''} ${r < G.round ? 'done' : r === G.round ? 'on' : ''}"></li>`; }).join('');
     put($('.stage'), `<b class="num">${G.stage}-${G.round}</b><ol class="pips" aria-hidden="true">${pips}</ol>`);
     const p = S.me >= 0 ? G.players[S.me] : null; const many = S.seats.filter((s, i) => s.online && G.players[i].alive).length > 1;
     put($('.top .end'), `${S.me < 0 ? '<span class="tag">đang xem</span>' : ''}<span class="tag">Phòng ${S.code}</span>${S.me === S.host && G.phase !== 'end' ? `<button class="btn sm lite" data-act="pause">${S.hold ? 'Chơi tiếp' : 'Tạm dừng'}</button>` : ''}<button class="btn sm lite" data-act="sound">Âm thanh: ${sound ? 'bật' : 'tắt'}</button><button class="btn sm lite" data-act="rules">Cách chơi</button>${S.me === S.host && !many && G.phase !== 'end' ? '<button class="btn sm lite" data-act="quit">Bỏ ván</button>' : ''}`);
@@ -147,7 +153,7 @@
   }
 
   function traits() {
-    const n = SIM.traitCount(G.players[view].board.filter(Boolean).map((u) => ({ c: u[0] })));
+    const n = counts(G.players[view]); const own = G.players[view].augs; const box = $('.augs'); box.hidden = !own.length; put(box, own.map((id) => `<button class="aug a${DATA.aug(id).k}" data-tip="aug:${id}" data-act="none" aria-label="${DATA.aug(id).n}">${augIcon(id)}</button>`).join(''));
     const list = Object.keys(n).map((t) => ({ t, n: n[t], l: SIM.traitLevel(t, n[t]) })).sort((a, b) => b.l - a.l || b.n - a.n);
     put($('.traits'), list.map((x) => { const at = TRAITS[x.t].at; const next = at.find((a) => a > x.n); const cls = !x.l ? '' : x.l === at.length ? 'l3' : x.l === 1 ? 'l1' : 'l2'; return `<button class="tr ${cls}" data-tip="trait:${x.t}" data-act="none">${ART.trait(x.t)}<span>${TRAITS[x.t].n}</span><small class="num">${x.n}/${next || at[at.length - 1]}</small></button>`; }).join('') || '<p class="muted" style="padding:4px">Đặt quân lên bàn để thấy hệ tộc. Đủ mốc là có thưởng.</p>');
   }
@@ -168,16 +174,19 @@
       if (!id) return '<div class="ch empty"></div>'; const c = BY[id]; const have = count[id];
       return `<button class="ch k${c.cost} ${have ? (have[1] === 2 ? 'up' : 'have') : ''}" data-act="buy" data-v="${i}" data-tip="champ:${id}" ${can && m.gold >= c.cost ? '' : 'disabled'}><span class="tl">${c.t.map((t) => `<span>${ART.trait(t)}${TRAITS[t].n}</span>`).join('')}</span><span class="pic">${ART.champ(id)}</span><span class="ft"><span>${c.n}</span><span class="coin num">${c.cost}</span></span></button>`;
     }).join('');
-    put(el, `<div class="act"><div class="lv"><b class="num">Cấp ${p.lvl}</b><div class="bar"><i style="width:${max ? 100 : m.xp / need * 100}%"></i></div><small class="num">${max ? 'Cấp cao nhất' : `${m.xp}/${need} kinh nghiệm, đặt được ${p.lvl} quân`}</small></div>
-      <button class="btn" data-act="xp" ${can && !max && m.gold >= ECO.xpCost ? '' : 'disabled'}><span>Mua cấp <kbd>F</kbd></span><span class="coin">${ECO.xpCost}</span></button><button class="btn" data-act="roll" ${can && m.gold >= ECO.rollCost ? '' : 'disabled'}><span>Đổi tướng <kbd>D</kbd></span><span class="coin">${ECO.rollCost}</span></button></div>
+    put(el, `<div class="act"><div class="lv"><b class="num">Cấp ${p.lvl}</b><div class="bar"><i style="width:${max ? 100 : m.xp / need * 100}%"></i></div><small class="num">${max ? `Cấp cao nhất, đặt được ${p.cap} quân` : `${m.xp}/${need} kinh nghiệm, đặt được ${p.cap} quân`}</small></div>
+      <button class="btn" data-act="xp" ${can && !max && m.gold >= ECO.xpCost ? '' : 'disabled'}><span>Mua cấp <kbd>F</kbd></span><span class="coin">${ECO.xpCost}</span></button><button class="btn" data-act="roll" ${can && (m.free > 0 || m.gold >= ECO.rollCost) ? '' : 'disabled'}><span>Đổi tướng <kbd>D</kbd></span>${m.free > 0 ? `<b class="num">miễn phí ${m.free}</b>` : `<span class="coin">${ECO.rollCost}</span>`}</button></div>
       <div class="cards">${cards}</div>
       <div class="act"><div class="purse" title="Mỗi vòng: 5 vàng, cộng 1 vàng lãi cho mỗi 10 vàng đang giữ (tối đa 5), cộng thưởng chuỗi thắng hoặc thua"><span class="coin num">${m.gold}</span><small class="num">lãi +${inc}, chuỗi +${ECO.streak[Math.min(5, Math.abs(p.streak))]}</small></div>
-      <button class="btn sm" data-act="lock" aria-pressed="${m.lock}" ${can ? '' : 'disabled'} title="Tỉ lệ ra tướng 1 đến 5 vàng ở cấp ${p.lvl}: ${odds.join('%, ')}%">${m.lock ? 'Đang khóa shop' : 'Khóa shop'}</button><button class="btn sm ${p.ready ? '' : 'go'}" data-act="ready" ${can && G.phase === 'plan' ? '' : 'disabled'}>${G.phase === 'fight' ? 'Đang đánh' : p.ready ? 'Đã sẵn sàng' : 'Sẵn sàng'}</button></div><div class="sellhint" hidden></div>`);
+      <button class="btn sm" data-act="lock" aria-pressed="${m.lock}" ${can ? '' : 'disabled'} title="Tỉ lệ ra tướng 1 đến 5 vàng ở cấp ${p.lvl}: ${odds.join('%, ')}%">${m.lock ? 'Đang khóa shop' : 'Khóa shop'}</button><button class="btn sm ${p.ready ? '' : 'go'}" data-act="ready" ${can && G.phase === 'plan' && !m.choice ? '' : 'disabled'}>${G.phase === 'fight' ? 'Đang đánh' : G.phase === 'fair' ? 'Phiên chợ' : m.choice ? 'Chọn lõi trước' : p.ready ? 'Đã sẵn sàng' : 'Sẵn sàng'}</button></div><div class="sellhint" hidden></div>`);
   }
   function over(p) {
     let h = '';
     if (view !== S.me) h += `<div class="scout">Bàn của ${esc(G.players[view].name)}${S.me >= 0 ? '<button class="btn sm" data-act="see" data-v="' + S.me + '">Về bàn mình</button>' : ''}</div>`;
-    if (p && G.mine && G.mine.offer && live()) h += `<div class="offer"><b>Lộc trời: chọn 1 món</b><div>${G.mine.offer.map((id, i) => `<button data-act="gift" data-v="${i}">${ART.item(id)}${PARTS[id].n}<small>${statLine(PARTS[id].st)}</small></button>`).join('')}</div></div>`;
+    const c = p && G.mine && live() ? G.mine.choice : null;
+    if (c && hideAug) h += '<button class="btn go showaug" data-act="hideaug">Chọn lõi</button>';
+    else if (c) h += `<div class="pickaug"><div class="hd"><b>Chọn 1 lõi ${AUG_TIER[c.tier]}</b><button class="btn sm lite" data-act="hideaug">Xem bàn cờ</button></div><div class="three">${c.opts.map((id, i) => { const a = DATA.aug(id); return `<div class="one a${a.k}"><button class="take" data-act="aug" data-v="${i}">${augIcon(id)}<b>${a.n}</b><span>${esc(a.d)}</span></button><button class="btn sm" data-act="reaug" data-v="${i}" ${c.used[i] ? 'disabled' : ''}>${c.used[i] ? 'Đã đổi' : 'Đổi lõi khác'}</button></div>`; }).join('')}</div></div>`;
+    if (G.fair) h += `<div class="fair"><b>${myWave() ? 'Tới lượt bạn, bấm vào 1 tướng!' : G.fair.done[S.me] !== undefined ? 'Bạn đã chọn xong' : 'Phiên chợ: ít máu chọn trước'}</b><ol>${G.fair.waves.map((w, i) => `<li class="${i <= G.fair.wave ? (w.every((q) => G.fair.done[q] !== undefined) ? 'done' : 'on') : ''}">${w.map((q) => (q === S.me ? '<em>Bạn</em>' : esc(G.players[q].name))).join(', ')}</li>`).join('')}</ol></div>`;
     if (S.hold) h += `<div class="hold">Đang tạm dừng${S.me === S.host ? '<button class="btn go" data-act="pause">Chơi tiếp</button>' : ''}</div>`;
     put($('.over'), h + '<div class="info" hidden></div>'); info();
   }
@@ -209,7 +218,7 @@
     VIEW.draw(now);
     if (now - slow < 200) return; slow = now;
     const c = $('.clock'); const total = Math.max(1, G.until - G.at); const left = S.hold ? total : Math.max(0, G.until - srv()); const plan = G.phase === 'plan';
-    c.className = `clock ${plan ? (left < 6000 ? 'hurry' : '') : 'fight'}`; $('.ph').textContent = plan ? 'Chuẩn bị' : G.phase === 'fight' ? 'Giao chiến' : 'Hết ván'; $('.clock .bar i').style.transform = `scaleX(${G.phase === 'end' ? 0 : left / total})`; $('.clock .num').textContent = G.phase === 'end' ? '' : Math.ceil(left / 1000);
+    c.className = `clock ${plan ? (left < 6000 ? 'hurry' : '') : 'fight'}`; $('.ph').textContent = plan ? 'Chuẩn bị' : G.phase === 'fight' ? 'Giao chiến' : G.phase === 'fair' ? 'Phiên chợ' : 'Hết ván'; $('.clock .bar i').style.transform = `scaleX(${G.phase === 'end' ? 0 : left / total})`; $('.clock .num').textContent = G.phase === 'end' ? '' : Math.ceil(left / 1000);
     const F = VIEW.fight;
     if (F) {
       const mine = F.S.units.filter((u) => u.team === F.side && !u.summon).sort((a, b) => b.dealt - a.dealt).slice(0, Math.max(1, Math.floor(($('.stats').clientHeight - 32) / 29))); const top = Math.max(1, mine[0] ? mine[0].dealt : 1);
@@ -227,12 +236,15 @@
   const canGrab = (z) => live() && view === S.me && !(G.phase === 'fight' && z === 'f');
   function bindCanvas(cv) {
     cv.addEventListener('pointerdown', (e) => {
-      if (!G || e.button > 0) return; const q = local(e); const s = VIEW.unitAt(q.x, q.y); tip.hidden = true;
+      if (!G || e.button > 0) return; const q = local(e); tip.hidden = true;
+      if (VIEW.fair) { const i = VIEW.fairAt(q.x, q.y); if (i >= 0) { if (myWave()) act({ t: 'pick', i }, 'item'); else if (live()) toast(G.fair.done[S.me] !== undefined ? 'Bạn đã chọn rồi.' : 'Chưa tới lượt bạn.'); return; } }
+      const s = VIEW.unitAt(q.x, q.y);
       if (!s) { if (VIEW.pick !== null) { VIEW.pick = null; info(); } return; }
       cv.setPointerCapture(e.pointerId); drag = { kind: 'unit', z: s.z, i: s.i, uid: s.u[3], x: e.clientX, y: e.clientY, on: false, ok: !!s.z && canGrab(s.z), u: s.u };
     });
     cv.addEventListener('pointermove', (e) => {
-      const q = local(e); if (!drag || drag.kind !== 'unit') { if (e.pointerType === 'mouse' && G) { const s = VIEW.unitAt(q.x, q.y); hoverUnit = s && s.z ? { z: s.z, i: s.i } : null; cv.style.cursor = s ? (s.z && canGrab(s.z) ? 'grab' : 'pointer') : ''; } return; }
+      const q = local(e); if (!drag && VIEW.fair && e.pointerType === 'mouse') { const i = VIEW.fairAt(q.x, q.y); if (i !== VIEW.fair.hover) { VIEW.fair.hover = i; if (i < 0) tip.hidden = true; else { const f = G.fair.slots[i]; tip.innerHTML = `${TIP.champ(f.c)}<hr>${TIP.item(f.it)}`; tip.hidden = false; const r = $('.arena').getBoundingClientRect(); const t = tip.getBoundingClientRect(); tip.style.left = `${q.x < r.width / 2 ? r.right - t.width - 8 : r.left + 8}px`; tip.style.top = `${r.top + 8}px`; } } cv.style.cursor = i >= 0 ? 'pointer' : ''; if (i >= 0) return; }
+      if (!drag || drag.kind !== 'unit') { if (e.pointerType === 'mouse' && G) { const s = VIEW.unitAt(q.x, q.y); hoverUnit = s && s.z ? { z: s.z, i: s.i } : null; cv.style.cursor = s ? (s.z && canGrab(s.z) ? 'grab' : 'pointer') : ''; } return; }
       if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6 && drag.ok) { drag.on = true; sellMode(drag.u); }
       if (drag.on) { VIEW.drag = { z: drag.z, i: drag.i, x: q.x, y: q.y }; const s = inShop(e) ? null : VIEW.slot(q.x, q.y); VIEW.hover = s && canGrab(s.z) ? s : null; $('.sellhint').style.background = inShop(e) ? '#c4312a' : ''; }
     });
@@ -247,7 +259,7 @@
   }
   function move(from, to) {
     const z = (p, k) => (k === 'b' ? p.bench : p.board); const p = G.players[S.me];
-    if (from.z === 'b' && to.z === 'f' && !p.board[to.i] && p.board.filter(Boolean).length >= p.lvl) return toast(`Cấp ${p.lvl} chỉ được đặt ${p.lvl} quân. Mua cấp hoặc đổi chỗ với quân khác.`);
+    if (from.z === 'b' && to.z === 'f' && !p.board[to.i] && p.board.filter(Boolean).length >= p.cap) return toast(`Bạn chỉ được đặt ${p.cap} quân. Mua cấp hoặc đổi chỗ với quân khác.`);
     act({ t: 'move', from, to }, null, (q) => { const a = z(q, from.z); const b = z(q, to.z); const x = a[from.i]; a[from.i] = b[to.i]; b[to.i] = x; });
   }
   function sellMode(u) {
@@ -274,12 +286,14 @@
   dlg.addEventListener('close', () => document.body.append(tip));
   function ending() {
     const list = G.players.slice().sort((a, b) => a.place - b.place); const me = S.me >= 0 ? G.players[S.me] : null;
-    openDlg(me ? (me.place === 1 ? 'Bạn vô địch!' : `Bạn đứng hạng ${me.place}`) : `${esc(list[0].name)} vô địch!`, `<ol class="rank">${list.map((p) => `<li class="${p.i === S.me ? 'me' : ''}"><span class="no num">${p.place}</span><span class="nm">${esc(p.name)}<br><small class="muted">cấp ${p.lvl}</small></span><span class="tm">${p.board.filter(Boolean).sort((a, b) => b[1] - a[1] || BY[b[0]].cost - BY[a[0]].cost).map((u) => `<span class="k${BY[u[0]].cost}" data-tip="champ:${u[0]}">${ART.champ(u[0])}${'★'.repeat(u[1])}</span>`).join('')}</span></li>`).join('')}</ol>${S.me === S.host ? '<div class="row"><button class="btn go" data-act="again">Về phòng chờ, chơi ván mới</button></div>' : ''}`);
+    openDlg(me ? (me.place === 1 ? 'Bạn vô địch!' : `Bạn đứng hạng ${me.place}`) : `${esc(list[0].name)} vô địch!`, `<ol class="rank">${list.map((p) => `<li class="${p.i === S.me ? 'me' : ''}"><span class="no num">${p.place}</span><span class="nm">${esc(p.name)}<br><small class="muted">cấp ${p.lvl}</small> <span class="mini">${p.augs.map((id) => `<i class="aug a${DATA.aug(id).k}" data-tip="aug:${id}">${augIcon(id)}</i>`).join('')}</span></span><span class="tm">${p.board.filter(Boolean).sort((a, b) => b[1] - a[1] || BY[b[0]].cost - BY[a[0]].cost).map((u) => `<span class="k${BY[u[0]].cost}" data-tip="champ:${u[0]}">${ART.champ(u[0])}${'★'.repeat(u[1])}</span>`).join('')}</span></li>`).join('')}</ol>${S.me === S.host ? '<div class="row"><button class="btn go" data-act="again">Về phòng chờ, chơi ván mới</button></div>' : ''}`);
   }
   function rules() {
     const ks = Object.keys(PARTS);
     openDlg('Cách chơi', `<section><h3>Tóm tắt</h3><p>Mua tướng, xếp đội hình, tướng tự đánh. Thua thì mất máu, hết máu thì bị loại. Ai trụ tới cuối là thắng.</p></section>
-      <section><h3>Mỗi vòng</h3><ul><li>Chuẩn bị: mua tướng, kéo quân từ hàng chờ lên bàn. Số quân trên bàn bằng cấp của bạn.</li><li>Giao chiến: đội của bạn đấu với đội một người khác, bạn chỉ xem. Thua mất máu theo chặng cộng 1 cho mỗi địch còn sống.</li><li>Bấm <b>Sẵn sàng</b> nếu không muốn chờ. Mọi người đều sẵn sàng thì đánh luôn.</li><li>Vòng cuối chặng đánh quái để lấy đồ. Vòng 4 mỗi chặng được chọn 1 mảnh đồ.</li></ul></section>
+      <section><h3>Mỗi vòng</h3><ul><li>Chuẩn bị: mua tướng, kéo quân từ hàng chờ lên bàn. Số quân trên bàn bằng cấp của bạn.</li><li>Giao chiến: đội của bạn đấu với đội một người khác, bạn chỉ xem. Thua mất máu theo chặng cộng 1 cho mỗi địch còn sống.</li><li>Bấm <b>Sẵn sàng</b> nếu không muốn chờ. Mọi người đều sẵn sàng thì đánh luôn.</li><li>Vòng cuối chặng đánh quái để lấy đồ. </li></ul></section>
+      <section><h3>Lõi</h3><p>Ở vòng 2-1, 3-2 và 4-2 bạn chọn 1 trong 3 lõi, có tác dụng tới hết ván. Có 3 bậc Bạc, Vàng, Ngũ Sắc, cả bàn cùng bậc. Mỗi ô được đổi 1 lần. Lõi của ai thì hiện ở góc trái khi xem bàn người đó.</p></section>
+      <section><h3>Phiên chợ</h3><p>Vòng 4 mỗi chặng từ chặng 2, các tướng cầm đồ đi vòng quanh trống đồng. Ai ít máu được chọn trước, mỗi lượt 2 người, bấm nhanh thì được. Lấy tướng nào được luôn món đồ nó cầm. Từ chặng 5, đồ đã ghép sẵn.</p></section>
       <section><h3>Vàng</h3><ul><li>Mỗi vòng 5 vàng, cộng 1 vàng lãi cho mỗi 10 vàng đang giữ (tối đa 5), cộng thưởng khi thắng hoặc thua liền nhiều vòng.</li><li>Đổi tướng trong cửa hàng: ${ECO.rollCost} vàng (phím D). Mua ${ECO.xpGain} kinh nghiệm: ${ECO.xpCost} vàng (phím F). Cấp cao dễ ra tướng đắt.</li><li>Bán quân: kéo xuống cửa hàng, hoặc trỏ vào quân rồi bấm E.</li></ul></section>
       <section><h3>Lên sao và hệ tộc</h3><ul><li>3 quân giống nhau cùng sao tự gộp thành 1 quân cao hơn 1 sao, tối đa 3 sao.</li><li>Đủ số tướng khác nhau cùng hệ thì cả nhóm có thưởng. Rê vào hệ ở cột trái để xem.</li></ul></section>
       <section><h3>Ghép đồ</h3><p>Kéo đồ thả lên quân. 2 mảnh trên cùng một quân tự ghép thành món xịn. Mỗi quân đeo tối đa 3 món, bán quân thì lấy lại đồ.</p><div class="scroll"><table class="mixer"><tr><td></td>${ks.map((k) => `<th data-tip="item:${k}">${ART.item(k)}</th>`).join('')}</tr>${ks.map((a) => `<tr><th data-tip="item:${a}">${ART.item(a)}</th>${ks.map((b) => { const id = DATA.combine(a, b); return `<td><button data-act="none" data-tip="item:${id}" aria-label="${ITEM[id].n}">${ART.item(id)}</button></td>`; }).join('')}</tr>`).join('')}</table></div></section>
@@ -289,7 +303,7 @@
   /* ---------- Sự kiện ---------- */
   const DO = {
     none(v, el) { showTip(el); },
-    buy(v) { act({ t: 'buy', i: Number(v) }, 'buy'); }, roll() { act({ t: 'roll' }, 'roll'); }, xp() { act({ t: 'xp' }, 'buy'); }, lock() { act({ t: 'lock' }); }, ready() { act({ t: 'ready' }); }, gift(v) { act({ t: 'pick', i: Number(v) }, 'item'); },
+    buy(v) { act({ t: 'buy', i: Number(v) }, 'buy'); }, roll() { act({ t: 'roll' }, 'roll'); }, xp() { act({ t: 'xp' }, 'buy'); }, lock() { act({ t: 'lock' }); }, ready() { act({ t: 'ready' }); }, aug(v) { hideAug = false; act({ t: 'aug', i: Number(v) }, 'up'); }, reaug(v) { act({ t: 'reaug', i: Number(v) }, 'roll'); }, hideaug() { hideAug = !hideAug; render(); },
     see(v) { view = Number(v); VIEW.pick = null; render(); }, unpick() { VIEW.pick = null; info(); },
     pause() { send('pause'); }, sound() { sound = !sound; store.set('ctt:sound', sound ? 'on' : 'off'); render(); if (sound) play('plan'); }, rules, close() { dlg.close(); },
     option(v) { const [key, val] = v.split(':'); send('option', { key, val: Number(val) }); }, start() { send('start'); }, async again() { if (await send('again')) dlg.close(); },
@@ -321,8 +335,9 @@
   }
   function news(old) {
     const p = S.me >= 0 ? G.players[S.me] : null;
-    if (G.phase === 'fight') { const r = rival(view); const who = !r ? '' : r.foe < 0 ? 'Đánh quái lấy đồ' : `Đấu với ${esc(G.players[r.foe].name)}${r.f.ghost ? ' (bản sao)' : ''}`; if (srv() - G.at < 2500) { banner(who, '', 1700); play('fight'); } } else if (G.phase === 'plan' && old) {
-      play('plan'); const l = p && p.last; const inc = G.mine && G.mine.got;
+    if (G.phase === 'plan') hideAug = false;
+    if (G.phase === 'fair') { if (srv() - G.at < 2500) banner('Phiên chợ<small>Lấy tướng nào được luôn món đồ nó cầm</small>', '', 2200); play('plan'); } else if (G.phase === 'fight') { const r = rival(view); const who = !r ? '' : r.foe < 0 ? 'Đánh quái lấy đồ' : `Đấu với ${esc(G.players[r.foe].name)}${r.f.ghost ? ' (bản sao)' : ''}`; if (srv() - G.at < 2500) { banner(who, '', 1700); play('fight'); } } else if (G.phase === 'plan' && old) {
+      play('plan'); const l = p && old.phase !== 'fair' && p.last; const inc = G.mine && G.mine.got;
       if (p && p.alive) banner(`Vòng ${G.stage}-${G.round}${G.pve ? ': đánh quái' : ''}<small>${[l && l.dmg ? `mất ${l.dmg} máu` : '', l && l.got ? `nhặt được ${l.got.length} mảnh đồ` : '', inc ? `thu nhập +${inc.base + inc.int + inc.streak} vàng` : ''].filter(Boolean).join(', ')}</small>`, '', 2400);
     }
     if (p && !p.alive && old && old.players[S.me].alive && G.phase !== 'end') { banner(`Bạn bị loại, hạng ${p.place}<small>Bấm tên người khác để xem tiếp</small>`, 'lose', 4000); const o = G.players.filter((q) => q.alive).sort((a, b) => b.hp - a.hp)[0]; if (o) view = o.i; }
@@ -341,6 +356,7 @@
       words(m); S = m; G = m.game; if (!G) { feed = []; if (dlg.open) dlg.close(); return lobby(); }
       if (drag && turn) { drag = null; VIEW.drag = null; VIEW.hover = null; const g = $('#ghost'); if (g) g.remove(); sellMode(null); }
       if ($('.game') && turn) news(old); render(); if (!old) news(null);
+      const wk = myWave() ? `${gameId}:${G.no}` : ''; if (wk && wk !== waveKey) { waveKey = wk; banner('Tới lượt bạn!', 'win', 1500); play('up'); }
       if (G.phase === 'end' && shownEnd !== gameId) { shownEnd = gameId; play(S.me >= 0 && G.players[S.me].place === 1 ? 'win' : 'lose'); ending(); }
     };
     es.onerror = () => { $('#offline').hidden = false; if (es.readyState === EventSource.CLOSED && !tried) { tried = true; setTimeout(() => go(code), 1500); } };

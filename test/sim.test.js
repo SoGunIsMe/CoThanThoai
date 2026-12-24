@@ -6,7 +6,7 @@ const army = (rng, n, items) => { const used = new Set(); return Array.from({ le
 const sum = (S) => JSON.stringify([S.t, S.win, S.units.map((u) => [u.id, u.cell, Math.round(u.hp * 1e6), Math.round(u.dealt * 1e6), u.casts])]);
 
 test('cùng đội hình và hạt giống thì trận y hệt, có ghi hình hay không', () => {
-  for (let i = 0; i < 60; i++) { const r = seeded(i); const a = army(r, 6, true); const b = army(r, 6, true); const o = { seed: i + 5, stage: 4 };
+  for (let i = 0; i < 60; i++) { const r = seeded(i); const a = army(r, 6, true); const b = army(r, 6, true); const L = D.AUGS.map((x) => (x.tr ? `${x.id}:lac` : x.id)); const o = { seed: i + 5, stage: 4, aug: [[L[r.int(L.length)], L[r.int(L.length)]], [L[r.int(L.length)]]] };
     const x = SIM.run(SIM.create([a, b], o)); const y = SIM.create([a, b], { ...o, rec: true }); let ev = 0; while (!y.over) { SIM.step(y); ev += y.ev.length; y.ev.length = 0; }
     assert.equal(sum(x), sum(y)); assert.ok(ev > 20); }
 });
@@ -41,3 +41,12 @@ test('đồ: mọi món đeo được, cộng đúng chỉ số, 28 công thức
   for (const it of D.ITEMS) { const S = SIM.create([[U('thachsanh', 0, 3, 1, [it.id])], [U('voichin', 0, 3)]], { seed: 4 }); const u = S.units[0]; if (it.st.hp) assert.equal(u.max, D.BY.thachsanh.hp + it.st.hp); if (it.st.ar) assert.equal(u.AR, D.BY.thachsanh.ar + it.st.ar); if (it.st.ap) assert.equal(u.AP, 100 + it.st.ap); SIM.run(S); assert.ok(S.over); }
   const k = Object.keys(D.PARTS); const got = new Set(); k.forEach((a, i) => k.slice(i).forEach((b) => { const x = D.combine(a, b); assert.ok(x); assert.equal(D.combine(b, a), x); got.add(x); })); assert.equal(got.size, 28);
 });
+
+test('lõi trong trận: cộng đúng chỉ số, đúng hàng, đúng đội', () => {
+  const mk = (aug, r) => SIM.create([[U('thachsanh', r || 0, 3)], [U('voichin', 0, 3)]], { seed: 4, stage: 3, aug: [aug, []] }); const base = mk([]).units[0];
+  for (const a of D.AUGS) for (const r of [0, 3]) { const u = mk([a.tr ? `${a.id}:lac` : a.id], r).units[0]; const st = { ...(a.st || {}) }; let hp = a.hp || 0; for (const [z, on] of [['front', r < 2], ['back', r >= 2]]) if (a[z] && on) { for (const k in a[z].st || {}) st[k] = (st[k] || 0) + a[z].st[k]; hp += a[z].hp || 0; }
+    if (st.adp) assert.ok(Math.abs(u.AD - base.bad * (1 + st.adp / 100)) < 1e-9, a.id); if (st.ap) assert.equal(u.AP, 100 + st.ap); if (st.ar) assert.equal(u.AR, base.AR + st.ar); assert.equal(u.max, base.max + Math.round(base.max * hp / 100), a.id); if (a.sh) assert.ok(u.sh.length); if (a.mcut) assert.ok(u.mmax < base.mmax); }
+  assert.equal(mk(['thanluc']).units[1].AP, 100, 'đội kia không được hưởng');
+});
+test('Ấn cộng vào hệ đã có tướng, không tự tạo hệ mới', () => { assert.deepEqual(SIM.traitCount([{ c: 'langlieu' }], ['an1:lac']), { lac: 2, ho: 1 }); assert.deepEqual(SIM.traitCount([{ c: 'langlieu' }], ['an2:am']), { lac: 1, ho: 1 }); });
+test('Tứ Bất Tử hồi sinh đúng 2 quân mỗi trận', () => { const S = SIM.create([[U('cuoi', 0, 1), U('cuoi', 0, 3), U('cuoi', 0, 5)], [U('giaolong', 0, 3, 3)]], { seed: 2, stage: 5, rec: true, aug: [['batxu'], []] }); let n = 0; while (!S.over) { SIM.step(S); n += S.ev.filter((e) => e.k === 'rise').length; S.ev.length = 0; } assert.equal(n, 2); });
