@@ -1,0 +1,4 @@
+# Ván đang lưu: có tên người chơi và mã ghế
+saves/
+node_modules/
+*.log

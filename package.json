@@ -1,0 +1,9 @@
+{
+  "name": "co-than-thoai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cờ tự đánh chủ đề thần thoại Việt Nam, 1-8 người và bot, chơi qua LAN/VPN",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node --test test/", "balance": "node tools/balance.js 600" },
+  "engines": { "node": ">=18" }
+}
