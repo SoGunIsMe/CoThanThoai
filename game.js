@@ -7,7 +7,7 @@ const D = require('./public/data.js');
 const SIM = require('./public/sim.js');
 const { ECO, BY, ITEM } = D;
 const PARTS = Object.keys(D.PARTS); const FULL = D.ITEMS.map((i) => i.id);
-const INTRO = 1800; const OUTRO = 2200;
+const PETS = Object.keys(D.PETS); const INTRO = 1800; const OUTRO = 2200;
 
 class RuleError extends Error {}
 const fail = (m) => { throw new RuleError(m); };
@@ -17,12 +17,13 @@ const shuffle = (rng, a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i
 function create(seats, opt, rng, now) {
   const G = {
     phase: 'plan', stage: 1, round: 0, no: 0, at: now, until: now, speed: opt.speed || 1, plan: opt.plan || 1, uid: 1,
-    pool: Object.fromEntries(D.CHAMPS.map((c) => [c.id, ECO.pool[c.cost]])), fights: [], fair: null, log: [], logAt: 0,
+    pool: Object.fromEntries(D.CHAMPS.map((c) => [c.id, ECO.pool[c.cost]])), fights: [], next: null, fair: null, log: [], logAt: 0,
     tiers: rollTiers(rng),
     players: seats.map((s, i) => ({
       i, name: s.name, bot: !!s.bot, skill: s.skill === undefined ? 1 : s.skill, auto: false, hp: ECO.hp, gold: ECO.gold, lvl: 1, xp: 0,
       shop: [null, null, null, null, null], lock: false, bench: Array(ECO.bench).fill(null), board: Array(28).fill(null), items: [],
       streak: 0, alive: true, place: 0, augs: [], choice: null, free: 0, ready: false, opp: [], last: null,
+      kim: D.TOOLS.kim.start, bua: D.TOOLS.bua.start, pet: PETS.includes(s.pet) ? s.pet : pick(rng, PETS),
     })),
   };
   for (const p of G.players) { const c = draw(G, rng, 1); if (c) p.bench[0] = unit(G, c); }
@@ -36,6 +37,8 @@ function upgrade(G, rng) {
   if (!G.tiers) G.tiers = rollTiers(rng);
   if (G.fair === undefined) G.fair = null;
   for (const p of G.players) { p.augs = p.augs || []; p.choice = p.choice || null; p.free = p.free || 0; if (p.offer) { p.items.push(p.offer[0]); } delete p.offer; }
+  for (const p of G.players) { if (p.kim === undefined) { p.kim = 1; p.bua = 1; } if (!D.PETS[p.pet]) p.pet = pick(rng, PETS); }
+  if (G.next === undefined) G.next = null; if (G.fair && !G.fair.wish) G.fair.wish = {};
   for (const f of G.fights) f.aug = f.aug || [[], []];
   return G;
 }
@@ -197,6 +200,26 @@ const ACT = {
     if (!equip(p, u, p.items[a.i])) fail('Quân này đã đeo đủ 3 món.');
     p.items.splice(a.i, 1);
   },
+  /** Gỡ hết đồ của 1 quân về túi, tốn 1 kìm. */
+  strip(G, p, a) {
+    if (p.kim < 1) fail('Bạn hết kìm. Sang chặng mới sẽ có thêm.');
+    const z = at(p, a); lockedFight(G, a.z);
+    const u = z[a.i]; if (!u) fail('Không có quân ở đây.');
+    if (!u.it.length) fail('Quân này chưa đeo đồ.');
+    p.items.push(...u.it.splice(0)); p.kim--;
+  },
+  /** Đập 1 món trong túi, tốn 1 búa: món đã ghép tách thành 2 mảnh, mảnh thì rèn ra mảnh khác. */
+  smash(G, p, a, rng) {
+    if (p.bua < 1) fail('Bạn hết búa. Sang chặng mới sẽ có thêm.');
+    const id = Number.isInteger(a.i) ? p.items[a.i] : null; if (!id) fail('Không có món đồ này.');
+    p.items.splice(a.i, 1, ...(ITEM[id].part ? [pick(rng, PARTS.filter((x) => x !== id))] : ITEM[id].from)); p.bua--;
+  },
+  /** Ghép 2 mảnh ngay trong túi. */
+  fuse(G, p, a) {
+    if (!Number.isInteger(a.i) || !Number.isInteger(a.j) || a.i === a.j || !p.items[a.i] || !p.items[a.j]) fail('Không có món đồ này.');
+    const id = ITEM[p.items[a.i]].part && ITEM[p.items[a.j]].part ? D.combine(p.items[a.i], p.items[a.j]) : null; if (!id) fail('Chỉ ghép được 2 mảnh với nhau.');
+    p.items[Math.min(a.i, a.j)] = id; p.items.splice(Math.max(a.i, a.j), 1);
+  },
   aug(G, p, a, rng) {
     if (!p.choice) fail('Chưa tới lúc chọn lõi.');
     if (!Number.isInteger(a.i) || !p.choice.opts[a.i]) fail('Chọn 1 trong 3 lõi.');
@@ -215,6 +238,13 @@ const ACT = {
     const s = Number.isInteger(a.i) ? f.slots[a.i] : null; if (!s) fail('Không có tướng này.');
     if (s.by !== null) fail('Người khác đã lấy mất rồi.');
     takeSlot(G, p, a.i);
+  },
+  /** Đặt trước ở phiên chợ: tới lượt là lấy ngay nếu còn. Bấm lại để bỏ. */
+  wish(G, p, a) {
+    const f = G.fair; if (G.phase !== 'fair' || !f || f.done[p.i] !== undefined) fail('Chưa đặt trước được lúc này.');
+    const s = Number.isInteger(a.i) ? f.slots[a.i] : null; if (!s) fail('Không có tướng này.');
+    if (s.by !== null) fail('Người khác đã lấy mất rồi.');
+    if (f.wish[p.i] === a.i) delete f.wish[p.i]; else f.wish[p.i] = a.i;
   },
   ready(G, p) { if (p.choice) fail('Hãy chọn lõi trước.'); if (G.phase === 'plan') p.ready = !p.ready; },
 };
@@ -237,7 +267,8 @@ const income = (p) => ({ int: Math.min(Math.max(ECO.interest, ...(p.augs || []).
 
 function nextRound(G, rng, now) {
   G.round++; G.no++; G.fights = [];
-  if (G.round > D.ROUNDS(G.stage)) { G.stage++; G.round = 1; }
+  if (G.round > D.ROUNDS(G.stage)) { G.stage++; G.round = 1; if (G.stage > 2) for (const p of live(G)) { p.kim = Math.min(D.TOOL_MAX, p.kim + 1); p.bua = Math.min(D.TOOL_MAX, p.bua + 1); } }
+  G.next = isPve(G) ? null : pairs(G, rng); // ghép cặp sớm để mọi người biết trước đối thủ
   if (G.stage > 1 && G.round === D.FAIR.round) startFair(G, rng, now); else startPlan(G, rng, now);
 }
 
@@ -247,14 +278,15 @@ function nextRound(G, rng, now) {
 function startFair(G, rng, now) {
   const ps = shuffle(rng, live(G)).sort((a, b) => a.hp - b.hp); const n = ps.length + 1;
   const costs = shuffle(rng, D.FAIR.costs[Math.min(5, G.stage)]).slice(0, n); const bag = G.stage >= D.FAIR.full ? shuffle(rng, FULL) : [...shuffle(rng, PARTS), ...shuffle(rng, PARTS)];
-  const slots = costs.map((cost, i) => ({ c: drawNear(G, rng, cost), it: bag[i], by: null })).filter((s) => s.c);
+  const slots = costs.map((cost, i) => ({ c: drawNear(G, rng, cost), it: bag[i], by: null, gold: 0, rare: false })).filter((s) => s.c);
+  if (G.stage >= 3) { const r = slots[rng.int(slots.length)]; r.rare = true; r.gold = D.FAIR.rare[Math.min(5, G.stage)]; if (ITEM[r.it].part) r.it = pick(rng, FULL); }
   const per = ps.length > 4 ? 2 : 1; const waves = [];
   for (let i = 0; i < ps.length; i += per) waves.push(ps.slice(i, i + per).map((p) => p.i));
   // Mọi mốc giờ tính từ G.at để tạm dừng không làm lệch
-  G.phase = 'fair'; G.at = now; G.fair = { slots, waves, wave: -1, next: D.FAIR.intro, go: {}, done: {}, end: 0 };
+  G.phase = 'fair'; G.at = now; G.fair = { slots, waves, wave: -1, next: D.FAIR.intro, go: {}, done: {}, wish: {}, end: 0 };
   G.until = now + D.FAIR.intro + waves.length * D.FAIR.wave;
 }
-function takeSlot(G, p, i) { const s = G.fair.slots[i]; s.by = p.i; G.fair.done[p.i] = i; gift(G, p, s.c, [s.it]); }
+function takeSlot(G, p, i) { const f = G.fair; const s = f.slots[i]; s.by = p.i; f.done[p.i] = i; delete f.wish[p.i]; p.gold += s.gold || 0; for (const k in f.wish) if (f.wish[k] === i) delete f.wish[k]; gift(G, p, s.c, [s.it]); }
 function closeFair(G, rng, now) {
   const f = G.fair;
   for (const p of live(G)) if (f.done[p.i] === undefined) { const free = f.slots.map((s, i) => (s.by === null ? i : -1)).filter((i) => i >= 0); if (free.length) takeSlot(G, p, pick(rng, free)); }
@@ -268,6 +300,7 @@ function tickFair(G, rng, now) {
   if (f.wave < f.waves.length - 1 && (t >= f.next || (f.wave >= 0 && !left(open()).length))) {
     f.wave++; f.next = t + D.FAIR.wave; for (const i of f.waves[f.wave]) f.go[i] = t + 700 + rng.int(1700); moved = true;
   }
+  for (const i of left(open())) if (f.wish[i] !== undefined && f.slots[f.wish[i]].by === null) { takeSlot(G, G.players[i], f.wish[i]); moved = true; } // ai ít máu xét trước
   for (const i of left(open())) {
     const p = G.players[i]; if (!(p.bot || p.auto) || t < (f.go[i] || 0)) continue;
     takeSlot(G, p, require('./bot.js').choose(G, p, rng)); moved = true;
@@ -311,6 +344,8 @@ function pairs(G, rng) {
   }
   return best;
 }
+/** Cặp đã báo trước còn dùng được không (đủ mặt người còn sống, không ai thừa). */
+const goodNext = (G) => { const n = G.next; if (!n) return false; const s = n.flatMap((f) => (f.ghost ? [f.a] : [f.a, f.b])).sort().join(); return s === live(G).map((p) => p.i).sort().join() && n.every((f) => G.players[f.b].alive); };
 const army = (p) => p.board.map((u, i) => (u ? { c: u.c, s: u.s, it: u.it.slice(), r: (i / 7) | 0, k: i % 7, u: u.u } : null)).filter(Boolean);
 function mobArmy(G) {
   const out = []; const slots = [[1, 3], [1, 1], [1, 5], [2, 2], [2, 4], [0, 3]]; let n = 0;
@@ -334,7 +369,7 @@ function startFight(G, rng, now) {
   for (const p of live(G)) { if (p.choice) takeAug(G, p, pick(rng, p.choice.opts), rng); autoPlace(p); }
   G.phase = 'fight'; G.at = now;
   const pve = isPve(G);
-  const list = pve ? live(G).map((p) => ({ a: p.i, b: -1, ghost: false })) : pairs(G, rng);
+  const list = pve ? live(G).map((p) => ({ a: p.i, b: -1, ghost: false })) : goodNext(G) ? G.next : pairs(G, rng);
   let wait = 0;
   G.fights = list.map((f) => {
     const A = army(G.players[f.a]); const B = f.b < 0 ? mobArmy(G) : army(G.players[f.b]);
@@ -379,7 +414,7 @@ function endFight(G, rng, now) {
   const rest = live(G);
   if (rest.length <= 1) {
     if (rest.length) rest[0].place = 1;
-    G.phase = 'end'; G.at = now; G.until = 0; G.fights = [];
+    G.phase = 'end'; G.at = now; G.until = 0; G.fights = []; G.next = null;
     say(G, G.players.find((p) => p.place === 1).i, 'vô địch!', 'win');
     return;
   }
@@ -405,7 +440,7 @@ function tick(G, rng, now) {
 
 /* ---------- Bản gửi cho người chơi ---------- */
 const u3 = (u) => (u ? [u.c, u.s, u.it, u.u] : null);
-const pub = (p) => ({ i: p.i, name: p.name, bot: p.bot, auto: p.auto, hp: p.hp, lvl: p.lvl, streak: p.streak, alive: p.alive, place: p.place, ready: p.ready, board: p.board.map(u3), bench: p.bench.map(u3), items: p.items, augs: p.augs, cap: cap(p), last: p.last, rich: Math.min(5, Math.floor(p.gold / 10)) });
-const priv = (p) => ({ gold: p.gold, xp: p.xp, shop: p.shop, lock: p.lock, free: p.free, choice: p.choice, got: p.got || null });
+const pub = (p) => ({ i: p.i, name: p.name, bot: p.bot, auto: p.auto, hp: p.hp, lvl: p.lvl, streak: p.streak, alive: p.alive, place: p.place, ready: p.ready, board: p.board.map(u3), bench: p.bench.map(u3), items: p.items, augs: p.augs, cap: cap(p), last: p.last, pet: p.pet, rich: Math.min(5, Math.floor(p.gold / 10)) });
+const priv = (p, G) => ({ kim: p.kim, bua: p.bua, wish: G && G.fair && G.fair.wish[p.i] !== undefined ? G.fair.wish[p.i] : null, gold: p.gold, xp: p.xp, shop: p.shop, lock: p.lock, free: p.free, choice: p.choice, got: p.got || null });
 
 module.exports = { create, upgrade, act, tick, advance, startFight, endFight, cap, takeAug, live, label, isPve, pub, priv, all, onBoard, equip, merge, income, RuleError, INTRO, OUTRO, ACT };

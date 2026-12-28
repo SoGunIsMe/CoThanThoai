@@ -154,9 +154,10 @@
   const ROUNDS = (stage) => (stage === 1 ? 3 : 6);
   // Phiên chợ: vòng x-4, tướng cầm đồ đi vòng quanh, ai ít máu chọn trước
   const FAIR = {
-    round: 4, intro: 2600, wave: 5000, // mili giây
+    round: 4, intro: 5000, wave: 5000, // mili giây; intro là lúc dạo xem hàng và đặt trước
     costs: { 2: [1, 1, 2, 2, 2, 3, 3, 1, 3], 3: [2, 2, 3, 3, 3, 2, 3, 1, 4], 4: [3, 3, 3, 4, 4, 3, 4, 2, 4], 5: [4, 4, 5, 4, 4, 5, 4, 3, 5] },
     full: 5, // từ chặng này tướng cầm đồ đã ghép sẵn
+    rare: { 3: 0, 4: 3, 5: 8 }, // từ chặng 3 có 1 suất hàng quý: đồ đã ghép sẵn, kèm chừng này vàng
   };
 
   /*
@@ -212,8 +213,32 @@
   const ITEM = {}; ITEMS.forEach((i) => { ITEM[i.id] = i; });
   Object.keys(PARTS).forEach((k) => { ITEM[k] = { id: k, n: PARTS[k].n, st: PARTS[k].st, d: '', part: true }; });
   const combine = (a, b) => { const x = ITEMS.find((i) => (i.from[0] === a && i.from[1] === b) || (i.from[0] === b && i.from[1] === a)); return x ? x.id : null; };
+  // Món hợp vai: càng cao càng hợp
+  const FIT = {
+    range: { nothan: 9, riuthan: 9, quatmo: 8, trongdong: 7, cungthantoc: 7, giaolua: 6, thuanthien: 5, buaongdung: 4, nanhho: 4, huyetdao: 4, vongdong: 3 },
+    assassin: { riuthan: 9, nothan: 8, huyetdao: 8, thuanthien: 7, giapsat: 6, giaolua: 6, buaongdung: 5, vongdong: 5, saotruc: 4 },
+    melee: { huyetdao: 9, vongdong: 8, giapsat: 8, thuanthien: 7, buaongdung: 8, banhchung: 6, ruavang: 5, nanhho: 5, aolua: 5, homenh: 4, saotruc: 4, kimquy: 4 },
+    mage: { ngoclong: 9, holo: 8, giengtien: 8, duocma: 8, saotruc: 7, thuanthien: 6, chuong: 5, trongdong: 5 },
+    tank: { aolua: 9, kimquy: 9, homenh: 8, banhchung: 9, voson: 9, khoto: 8, ruavang: 8, guongdong: 7, chenthuoc: 7, lada: 6, chuong: 6, nanhho: 3 },
+    support: { giengtien: 8, holo: 8, saotruc: 7, lada: 7, chenthuoc: 6, guongdong: 6, chuong: 6, ngoclong: 5 },
+  };
+  /** Đồ đề xuất cho 1 tướng, hợp nhất trước. */
+  const suggest = (id, n) => Object.entries(FIT[BY[id].role] || {}).sort((a, b) => b[1] - a[1]).slice(0, n || 3).map((x) => x[0]);
+
+  /* ---------- Đồ nghề, linh thú, tín hiệu ---------- */
+  const TOOLS = {
+    kim: { n: 'Kìm Gỡ Đồ', d: 'Gỡ hết đồ trên một quân, trả về túi. Bấm vào kìm rồi bấm vào quân.', start: 1 },
+    bua: { n: 'Búa Đập Đồ', d: 'Đập món đã ghép thành 2 mảnh ban đầu, hoặc rèn 1 mảnh thành mảnh khác ngẫu nhiên. Bấm vào búa rồi bấm vào món trong túi.', start: 1 },
+  };
+  const TOOL_MAX = 3; // mỗi chặng từ chặng 3 được thêm 1 kìm, 1 búa, giữ tối đa chừng này
+  const PETS = {
+    nghe: { n: 'Nghê Con', d: 'Giữ đình làng, thích được xoa đầu.' }, rong: { n: 'Rồng Con', d: 'Mới nở từ bọc trăm trứng.' }, lac: { n: 'Chim Lạc', d: 'Bay ra từ mặt trống đồng.' }, rua: { n: 'Rùa Vàng', d: 'Chậm mà chắc.' },
+    trau: { n: 'Nghé Con', d: 'Đeo chuông, mê cỏ non.' }, tho: { n: 'Thỏ Ngọc', d: 'Xuống trần từ cung trăng.' }, chep: { n: 'Chép Hồng', d: 'Đang tập vượt vũ môn.' }, coc: { n: 'Cóc Con', d: 'Nghiến răng là trời mưa.' },
+  };
+  const PINGS = { nhin: 'Nhìn chỗ này', hay: 'Hay đấy', nguy: 'Cẩn thận', can: 'Tôi cần cái này' };
+  const EMOTES = { vui: 'Vui', khoc: 'Khóc', gian: 'Tức', tim: 'Thả tim' };
   const sellPrice = (id, star) => { const c = BY[id].cost; return star === 1 ? c : c * (star === 2 ? 3 : 9) - (c > 1 ? 1 : 0); };
   const copies = (star) => (star === 1 ? 1 : star === 2 ? 3 : 9);
 
-  return { TRAITS, CHAMPS, MOBS, PARTS, ITEMS, ITEM, BY, ECO, PVE, STAR, ROUNDS, FAIR, AUGS, AUG_ROUNDS, AUG_TIER, aug, combine, sellPrice, copies };
+  return { TRAITS, CHAMPS, MOBS, PARTS, ITEMS, ITEM, BY, ECO, PVE, STAR, ROUNDS, FAIR, AUGS, AUG_ROUNDS, AUG_TIER, aug, combine, sellPrice, copies, FIT, suggest, TOOLS, TOOL_MAX, PETS, PINGS, EMOTES };
 });

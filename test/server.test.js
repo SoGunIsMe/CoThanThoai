@@ -35,3 +35,19 @@ test('2 người và 2 bot chơi trọn ván qua mạng: rớt mạng, dừng, t
     assert.equal((await post('again', { room: R, tok: a.tok })).status, 200); await until(() => c[1].m.game === null, 'về phòng chờ'); assert.equal((await fetch(`${base}/api/rooms`)).status, 404); assert.equal((await fetch(`${base}/game.js`)).status, 404); c.forEach((x) => x.req.destroy());
   } finally { await stop(); fs.rmSync(DIR, { recursive: true, force: true }); }
 });
+
+test('linh thú, ping, cảm xúc, tệp 3D qua mạng', { timeout: 20000 }, async () => {
+  await boot();
+  try {
+    const a = (await post('create', { name: 'An', pet: 'rong' })).body; const b = (await post('join', { room: a.room, name: 'Bê', pet: 'constructor' })).body; const R = a.room; const say = (tok, body) => post('sig', { room: R, tok, ...body });
+    const c = [a.tok, b.tok].map((t) => listen(R, t)); await until(() => c.every((x) => x.m), 'vào phòng'); assert.equal(c[0].m.seats[0].pet, 'rong'); assert.equal(c[0].m.seats[1].pet, null);
+    assert.equal((await post('pet', { room: R, tok: b.tok, pet: 'rua' })).status, 200); assert.equal((await post('pet', { room: R, tok: b.tok, pet: '__proto__' })).status, 400); await until(() => c[0].m.seats && c[0].m.seats[1].pet === 'rua', 'đổi linh thú');
+    await post('start', { room: R, tok: a.tok }); await until(() => c.every((x) => x.G), 'bắt đầu'); assert.deepEqual(c[1].G.players.slice(0, 2).map((p) => p.pet), ['rong', 'rua']);
+    assert.equal((await say(a.tok, { t: 'ping', v: 'nguy', on: 1, x: 1.23456, z: -2 })).status, 200); await until(() => c[1].raw.includes('"k":"sig"'), 'ping tới người kia'); assert.match(c[1].raw, /"t":"ping","p":0,"v":"nguy","on":1,"x":1\.23,"z":-2/);
+    for (const x of [{ t: 'ping', v: 'toString', on: 0, x: 0, z: 0 }, { t: 'ping', v: 'nhin', on: 99, x: 0, z: 0 }, { t: 'ping', v: 'nhin', on: 0, x: 1e9, z: 0 }, { t: 'di', on: 0, x: 'a', z: 0 }, { t: 'emo', v: '<b>' }, { t: 'x' }]) assert.equal((await say(b.tok, x)).status, 400, JSON.stringify(x));
+    assert.equal((await say('gia', { t: 'emo', v: 'vui' })).status, 403); let stop = 0; for (let i = 0; i < 16; i++) if ((await say(a.tok, { t: 'emo', v: 'vui' })).status === 429) stop++; assert.ok(stop > 0, 'bấm liên tục phải bị chặn');
+    const m = await fetch(`${base}/models/quan.glb`); const buf = Buffer.from(await m.arrayBuffer()); assert.equal(buf.toString('latin1', 0, 4), 'glTF'); assert.equal(m.headers.get('content-encoding'), 'gzip'); assert.equal((await fetch(`${base}/models/quan.glb`, { headers: { 'if-none-match': m.headers.get('etag') } })).status, 304);
+    for (const f of [...D.CHAMPS.map((x) => x.id), ...D.MOBS.map((x) => x.id), ...Object.keys(D.PETS).map((x) => `pet_${x}`), ...Object.keys(D.ITEM).map((x) => `do_${x}`), 'do_kim', 'do_bua2']) assert.equal((await fetch(`${base}/img/${f}.webp`, { method: 'GET' })).status, 200, f);
+    for (const f of ['/img/../server.js', '/models/', '/img/x.webp']) assert.equal((await fetch(base + f)).status, 404); for (const x of c) x.req.destroy();
+  } finally { await stop(); }
+});

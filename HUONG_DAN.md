@@ -25,6 +25,12 @@ Người cùng VPN cũng thấy các cổng khác đang mở trên máy chủ ph
 | D | Đổi tướng (2 vàng) |
 | F | Mua kinh nghiệm (4 vàng) |
 | E | Bán quân đang trỏ |
+| Q | Cầm kìm, bấm vào quân để gỡ hết đồ |
+| W | Cầm búa, bấm vào món trong túi để đập |
+| G, Alt + bấm, nút giữa chuột | Ping lên bàn (4 kiểu) |
+| 1 đến 4 | Linh thú tỏ cảm xúc |
+| Chuột phải lên bàn | Bảo linh thú chạy tới |
+| Esc | Bỏ công cụ đang cầm |
 
 Kéo quân để xếp, kéo đồ thả lên quân, kéo quân xuống cửa hàng để bán. Bấm vào quân để xem chỉ số, bấm tên người chơi để soi bàn.
 
@@ -32,6 +38,21 @@ Kéo quân để xếp, kéo đồ thả lên quân, kéo quân xuống cửa h�
 
 - **Lõi:** vòng 2-1, 3-2, 4-2 chọn 1 trong 3, có tác dụng tới hết ván. Có 3 bậc Bạc, Vàng, Ngũ Sắc, cả bàn cùng bậc. Mỗi ô đổi được 1 lần. Hết giờ mà chưa chọn thì game chọn hộ.
 - **Phiên chợ:** vòng 4 mỗi chặng, từ chặng 2. Tướng cầm đồ đi vòng quanh, ai ít máu chọn trước, mỗi lượt 2 người, bấm nhanh thì được. Hàng chờ đầy thì tướng quy ra vàng, đồ vẫn được nhận.
+
+- **Đặt trước ở chợ:** chưa tới lượt thì bấm vào tướng muốn lấy, tới lượt là lấy ngay nếu còn.
+- **Hàng quý:** từ chặng 3 có 1 suất viền tím, đồ đã ghép sẵn, từ chặng 4 kèm vàng.
+
+## Đồ
+
+- Kéo mảnh lên quân đang có mảnh, hoặc lên mảnh khác trong túi: đang kéo là thấy trước món sắp thành.
+- **Kìm** gỡ hết đồ của 1 quân về túi. **Búa** đập món đã ghép ra 2 mảnh, hoặc rèn 1 mảnh thành mảnh khác ngẫu nhiên. Có sẵn 1 cái mỗi loại, từ chặng 3 mỗi chặng thêm 1, giữ tối đa 3.
+- Bấm vào quân để xem đồ đề xuất. Món viền xanh là đủ đồ, bấm vào là đeo ngay.
+
+## Xem nhanh
+
+- Trỏ vào hệ: quân hệ đó trên bàn và trong shop sáng lên. Trỏ vào quân: sáng hệ, tầm đánh, đồ hợp trong túi. Trỏ vào tướng trong shop: xem trước hệ sẽ lên bao nhiêu.
+- Thẻ **Sắp gặp** bên phải cho biết đối thủ vòng này, bấm vào để soi bàn.
+- Số ms ở góc trên là độ trễ tới máy chủ phòng.
 
 ## Rớt mạng
 
@@ -55,4 +76,17 @@ Tướng, hệ, đồ, lõi, phiên chợ, giá, tỉ lệ ra tướng đều n�
 | `game.js` | Vàng, cửa hàng, lên sao, lõi, phiên chợ, xếp cặp, trừ máu |
 | `bot.js` | Bot 3 mức |
 | `server.js` | Phòng, đồng hồ, mạng, lưu ván |
-| `public/view.js`, `app.js`, `art.js` | Bàn cờ, giao diện, hình vẽ |
+| `public/app.js`, `view.js` | Giao diện, diễn trận đánh |
+| `public/scene.js`, `lib/three.js` | Cảnh 3D: máy quay, ánh sáng, cử động |
+| `public/models`, `public/img` | Mô hình và ảnh xuất từ Blender |
+| `blender/` | Script dựng mô hình: `nhanvat.py` tướng và linh thú, `dodung.py` đồ, `banco.py` bàn cờ |
+
+## Sửa mô hình 3D
+
+Mô hình dựng hoàn toàn bằng script, không có file .blend. Cần Blender 5.x. Sửa file trong `blender/` rồi chạy (khoảng 20 giây):
+
+```
+"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --factory-startup -P blender/xuat.py
+```
+
+Chỉ xuất một phần thì thêm `-- glb`, `-- tuong`, `-- do` hoặc `-- ban`. Người chơi không cần cài Blender. Máy không có WebGL thì game tự lùi về hình phẳng.

@@ -2,17 +2,8 @@
 /* Bot: chỉ dùng đúng các lệnh như người chơi. skill 0 dễ, 1 vừa, 2 khó. */
 const D = require('./public/data.js');
 const SIM = require('./public/sim.js');
-const { BY, ITEM, ECO } = D;
+const { BY, ITEM, ECO, FIT } = D;
 
-// Món hợp vai: càng cao càng hợp
-const FIT = {
-  range: { nothan: 9, riuthan: 9, quatmo: 8, trongdong: 7, cungthantoc: 7, giaolua: 6, thuanthien: 5, buaongdung: 4, nanhho: 4, huyetdao: 4, vongdong: 3 },
-  assassin: { riuthan: 9, nothan: 8, huyetdao: 8, thuanthien: 7, giapsat: 6, giaolua: 6, buaongdung: 5, vongdong: 5, saotruc: 4 },
-  melee: { huyetdao: 9, vongdong: 8, giapsat: 8, thuanthien: 7, buaongdung: 8, banhchung: 6, ruavang: 5, nanhho: 5, aolua: 5, homenh: 4, saotruc: 4, kimquy: 4 },
-  mage: { ngoclong: 9, holo: 8, giengtien: 8, duocma: 8, saotruc: 7, thuanthien: 6, chuong: 5, trongdong: 5 },
-  tank: { aolua: 9, kimquy: 9, homenh: 8, banhchung: 9, voson: 9, khoto: 8, ruavang: 8, guongdong: 7, chenthuoc: 7, lada: 6, chuong: 6, nanhho: 3 },
-  support: { giengtien: 8, holo: 8, saotruc: 7, lada: 7, chenthuoc: 6, guongdong: 6, chuong: 6, ngoclong: 5 },
-};
 const worth = (u) => BY[u.c].cost * [0, 1, 2.9, 9][u.s] * (1 + u.it.length * 0.12) + u.s;
 
 /** Sức mạnh ước lượng của cả đội: giá trị quân cộng thưởng mốc hệ tộc. */
@@ -156,7 +147,7 @@ function choose(G, p, rng) {
   const mine = [...p.board, ...p.bench].filter(Boolean); let bi = -1; let bv = -Infinity;
   G.fair.slots.forEach((s, i) => {
     if (s.by !== null) return; const c = BY[s.c]; const same = mine.filter((u) => u.c === s.c && u.s === 1).length;
-    let v = c.cost + (same === 2 ? 6 : same ? 2 : 0) + rng.int(20) / 10 + (p.skill === 0 ? rng.int(60) / 10 : 0);
+    let v = c.cost + (s.gold || 0) / 2 + (same === 2 ? 6 : same ? 2 : 0) + rng.int(20) / 10 + (p.skill === 0 ? rng.int(60) / 10 : 0);
     if (!ITEM[s.it].part) v += Math.max(0, ...mine.map((u) => (FIT[BY[u.c].role] || {})[s.it] || 0)) / 3;
     if (v > bv) { bv = v; bi = i; }
   });
