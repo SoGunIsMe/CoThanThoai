@@ -1,5 +1,5 @@
 'use strict';
-/* Hình vẽ tự làm bằng SVG. ART.champ(id), ART.item(id), ART.trait(id) trả về chuỗi <svg>; ART.sprite(id) trả về ảnh cho canvas. */
+/* ART.champ, item, pet: ảnh chụp mô hình Blender (public/img). ART.trait, emo, ping: biểu tượng SVG. ART.sprite: hình phẳng dự phòng khi máy không có WebGL. */
 (function () {
   const K = '#22130f';
   const S = (w) => `stroke="${K}" stroke-width="${w || 2.4}" stroke-linejoin="round" stroke-linecap="round"`;
@@ -130,44 +130,6 @@
     conrong: () => man({ hs: 'kid', body: 'kho', c1: '#e8703a', c2: GOLD, hat: HAT.antler(), hold: W.spear(), mouth: 'grin', brow: 'angry' }),
   };
 
-  /* ---------- Đồ (khung 48) ---------- */
-  const T = {
-    riu: () => limb('M14 42L30 12', '#8a5a30', 4) + P('M24 10Q44 4 44 26Q34 30 24 24z', '#c98a3a'),
-    cung: () => L('M14 6Q46 24 14 42', K, 8) + L('M14 6Q46 24 14 42', '#7fae4a', 4) + L('M14 6V42', '#f4ead2', 1.8),
-    ngoc: () => C(24, 24, 15, '#f4f0ff') + dot(19, 19, 5, '#fff') + L('M34 28q-3 7 -10 7', '#b9a8e8', 3),
-    nuoc: () => P('M24 4Q40 24 38 32Q35 44 24 44Q13 44 10 32Q8 24 24 4z', '#4ab0e0') + L('M17 30q1 7 7 8', '#d6f4fa', 3),
-    mai: () => P('M6 30Q8 8 24 8Q40 8 42 30Q36 40 24 40Q12 40 6 30z', '#7a8a3a') + P('M24 14L32 20V29L24 34L16 29V20z', '#a8b85a', 2) + L('M24 8v6M32 20l8 -3M16 20l-8 -3M32 29l6 6M16 29l-6 6', K, 2),
-    bua: () => P('M13 5H35V43H13z', '#f3d04a') + L('M24 10v28M18 14h12M18 22q6 6 12 0M18 32l12 0', RED, 2.6),
-    banh: () => E(24, 28, 18, 13, '#fbf5e4') + E(24, 22, 14, 8, '#fff', 0.01) + L('M10 34q14 9 28 0', '#d9ccb0', 2.4),
-    riuthan: () => limb('M24 44V8', '#8a5a30', 4) + P('M22 8Q4 4 4 24Q14 26 22 24zM26 8Q44 4 44 24Q34 26 26 24z', '#e8502a') + dot(24, 16, 4, GOLD),
-    nothan: () => P('M20 6H28V44H20z', '#8a5a30') + L('M4 26Q24 0 44 26', K, 8) + L('M4 26Q24 0 44 26', GOLD, 4) + L('M4 26L24 34L44 26', '#f4ead2', 1.8) + P('M24 2L30 12H18z', '#e8f0f0'),
-    thuanthien: () => P('M21 32L22 6L24 2L26 6L27 32z', '#bfeef2') + P('M12 30H36V35H12z', GOLD) + P('M21 35H27V45H21z', '#2f7a6a') + L('M24 8V28', '#fff', 1.6),
-    giaolua: () => limb('M10 44L30 16', '#8a5a30', 3.6) + P('M26 18Q24 6 34 2Q34 8 40 8Q46 16 38 24Q32 26 26 18z', '#ff7a2a') + P('M32 18Q32 12 36 11Q40 16 36 20z', '#ffe35a', 0.01),
-    giapsat: () => P('M10 10L18 6Q24 12 30 6L38 10L36 40Q24 46 12 40z', '#8a959c') + L('M12 20h24M12 29h24M24 12v30', '#4d565c', 2.2) + dot(24, 20, 3.4, '#e8502a'),
-    huyetdao: () => P('M10 42L16 34Q18 14 40 4Q40 26 22 38L16 44z', '#d8302a') + L('M20 34Q24 18 36 9', '#ffb0a0', 2.2),
-    buaongdung: () => limb('M24 44V20', '#8a5a30', 5) + P('M6 6H42V22H6z', '#6f7f8a') + L('M12 6V22M36 6V22', GOLD, 3),
-    cungthantoc: () => L('M10 6Q38 24 10 42M20 6Q48 24 20 42', K, 7) + L('M10 6Q38 24 10 42M20 6Q48 24 20 42', '#5fd07a', 3.4) + L('M10 6V42', '#f4ead2', 1.6),
-    trongdong: () => C(24, 24, 19, '#b8803a') + `<circle cx="24" cy="24" r="13" fill="none" stroke="#6b4316" stroke-width="2"/>` + [0, 45, 90, 135].map((a) => G(`rotate(${a} 24 24)`, '<path d="M24 14L26 24L24 34L22 24z" fill="#ffe09a"/>')).join(''),
-    saotruc: () => L('M6 40L42 8', K, 10) + L('M6 40L42 8', '#c9b04a', 5.6) + [14, 20, 26, 32].map((x) => dot(x, 48 - x * 0.89 - 1.5, 1.8, K)).join('') + L('M34 26q8 2 6 12M34 26l-1 10', '#5fd0c0', 2.6),
-    vongdong: () => `<circle cx="24" cy="24" r="14" fill="none" stroke="${K}" stroke-width="12"/><circle cx="24" cy="24" r="14" fill="none" stroke="#c98a3a" stroke-width="7.5"/>` + [0, 60, 120, 180, 240, 300].map((a) => G(`rotate(${a} 24 24)`, dot(24, 10, 2, '#6b4316'))).join(''),
-    quatmo: () => P('M20 40Q2 24 12 8Q30 -2 42 14Q42 30 26 40z', '#d9b86a') + L('M23 40L14 12M23 40L24 6M23 40L36 14', '#8a6a2c', 2) + limb('M23 40L20 46', '#8a5a30', 3),
-    nanhho: () => P('M10 6Q30 8 34 24Q34 38 24 45Q26 28 10 18z', '#fff3d8') + P('M8 4H24V14H10z', '#ef9a35') + L('M14 5v7M19 5v8', K, 2.4),
-    ngoclong: () => C(24, 24, 13, '#58d0b0') + dot(20, 19, 4, '#e0fff4') + L('M6 30Q2 8 22 5M42 18Q46 40 26 43', K, 6) + L('M6 30Q2 8 22 5M42 18Q46 40 26 43', GOLD, 2.8),
-    holo: () => C(24, 34, 11, '#d9792a') + C(24, 17, 7, '#d9792a') + P('M21 10L22 4H27L27 10z', '#5fa04a') + L('M16 24h16', '#c4312a', 3.6) + dot(20, 31, 3, '#ffd09a'),
-    guongdong: () => C(24, 19, 14, '#c98a3a') + C(24, 19, 9, '#cfeef0', 1.6) + L('M20 22l7 -8', '#fff', 2.6) + P('M21 33H27V45H21z', '#c98a3a'),
-    chuong: () => P('M10 36Q14 32 14 20Q14 8 24 8Q34 8 34 20Q34 32 38 36z', '#d9a53a') + L('M14 28h20', '#8a5f16', 2.2) + C(24, 40, 4, '#8a5f16', 2) + L('M24 8V3', K, 4),
-    duocma: () => limb('M24 46V28', '#6b4122', 5) + P('M24 2Q38 14 34 26Q30 34 24 34Q18 34 14 26Q12 18 20 14Q20 20 24 18Q22 10 24 2z', '#6a5ad0') + P('M24 18Q30 24 27 30H21Q18 26 24 18z', '#d0c8ff', 0.01),
-    giengtien: () => P('M8 24H40L37 42H11z', '#8f8a7a') + E(24, 24, 16, 6, '#4ab0e0') + L('M10 32h28M20 26v6M30 32v9M17 33v8', '#5c5848', 1.8) + P('M24 4Q30 12 28 16Q24 20 20 16Q18 12 24 4z', '#9fe0f4', 2),
-    ruavang: () => P('M24 4L40 10Q42 34 24 45Q6 34 8 10z', GOLD) + P('M24 14L32 19V28L24 33L16 28V19z', '#fff0a8', 2) + L('M24 5v9M32 19l7 -4M16 19l-7 -4M24 33v10', '#8a5f16', 2),
-    chenthuoc: () => P('M6 22H42Q40 40 24 40Q8 40 6 22z', '#f4ead8') + E(24, 22, 18, 5, '#5fb04a') + L('M18 12q-4 -4 0 -8M28 12q-4 -4 0 -8', '#cfe8c0', 2.6) + P('M17 40H31L33 45H15z', '#d9c79a', 2) + L('M14 30q10 5 20 0', '#3f7ac0', 2.2),
-    lada: () => P('M24 45Q24 36 24 30', 'none') + P('M24 34Q2 28 10 6Q18 10 24 4Q30 10 38 6Q46 28 24 34z', '#5fb04a') + L('M24 44V12M24 24l-8 -7M24 24l8 -7', '#2f6a28', 2.4),
-    kimquy: () => P('M4 28Q6 8 24 8Q42 8 44 28Q36 40 24 40Q12 40 4 28z', '#2f8a6a') + P('M24 13L33 19V29L24 35L15 29V19z', GOLD, 2) + L('M24 8v5M33 19l8 -3M15 19l-8 -3M33 29l5 6M15 29l-5 6', GOLD, 2.6),
-    voson: () => P('M8 12L18 6Q24 11 30 6L40 12L36 22L34 20V42H14V20L12 22z', '#8a3a2a') + L('M18 26q6 5 12 0M18 33q6 5 12 0', GOLD, 2.4) + dot(24, 17, 3, GOLD),
-    aolua: () => P('M8 12L18 6Q24 11 30 6L40 12L36 22L34 20V42H14V20L12 22z', '#e8622a') + P('M24 18Q32 26 29 34Q24 40 19 34Q17 30 20 27Q22 30 23 27Q21 22 24 18z', '#ffe35a', 1.8),
-    homenh: () => P('M14 4H34V40L24 45L14 40z', '#c4312a') + L('M24 9v28M18 14h12M18 23q6 6 12 0', '#ffe09a', 2.8),
-    khoto: () => P('M4 14H44V24H4z', '#e8d9b0') + P('M16 22H32L30 44Q24 47 18 44z', '#f4ead2') + L('M4 19h40M20 30h8M20 36h8', '#b89a5a', 2),
-    banhchung: () => P('M6 8H42V42H6z', '#4f9a3f') + L('M24 8V42M6 25H42', '#f4ead2', 4.4) + L('M11 13l8 7M37 13l-8 7M11 37l8 -7M37 37l-8 -7', '#2f6a28', 2),
-  };
 
   /* ---------- Biểu tượng hệ tộc (khung 24, một màu) ---------- */
   const R = {
@@ -187,15 +149,28 @@
   };
 
   const svg = (box, inner, cls, label) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" class="${cls || ''}" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${inner}</svg>`;
+  /* ---------- Cảm xúc và ping (khung 24) ---------- */
+  const eye2 = '<circle cx="8" cy="10" r="1.7" fill="#22130f"/><circle cx="16" cy="10" r="1.7" fill="#22130f"/>'; const mug = (c, s) => `<circle cx="12" cy="12" r="10" fill="${c}" stroke="#22130f" stroke-width="1.6"/>${s}`; const li = (d, c) => `<path d="${d}" fill="none" stroke="${c || '#22130f'}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const EMO = {
+    vui: mug('#ffd24a', li('M6.500 10q1.500-2.200 3 0M14.500 10q1.500-2.200 3 0') + '<path d="M7 13.500h10q-1 5-5 5t-5-5z" fill="#7d1f1c"/>'),
+    khoc: mug('#8fc8f0', eye2 + li('M8.500 17q3.500-3 7 0') + '<path d="M6.500 12q-2 3.500 0 4.500q2-1 0-4.500zM17.500 12q-2 3.500 0 4.500q2-1 0-4.500z" fill="#fff"/>'),
+    gian: mug('#f0705a', eye2 + li('M5.500 6.800l4 1.800M18.500 6.800l-4 1.800M8.500 17h7')),
+    tim: '<path d="M12 21Q1 13.500 3 7.500Q5 3 9 4.500Q11 5.200 12 7.500Q13 5.200 15 4.500Q19 3 21 7.500Q23 13.500 12 21z" fill="#ef4a5f" stroke="#22130f" stroke-width="1.500"/>',
+  };
+  const PING = {
+    nhin: li('M2.500 12Q12 3 21.500 12Q12 21 2.500 12z') + '<circle cx="12" cy="12" r="3.600" fill="#22130f"/>', hay: li('M4.500 12.500l5 5L20 6.500').replace('1.8', '3.4'), nguy: '<path d="M10.200 3h3.600l-.7 11h-2.200z" fill="#22130f"/><circle cx="12" cy="18.500" r="2.100" fill="#22130f"/>', can: li('M12 4.500v15M4.500 12h15').replace('1.8', '3.4'),
+  };
+  const pic = (f, cls) => `<img src="/img/${f}.webp" class="${cls || ''}" alt="" draggable="false">`; const photo = (f) => { if (!cache[f]) { const im = new Image(); im.src = `/img/${f}.webp`; cache[f] = im; } return cache[f]; };
   const cache = {};
   const load = (key, make) => { if (!cache[key]) { const im = new Image(); im.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(make())}`; cache[key] = im; } return cache[key]; };
   window.ART = {
     ids: Object.keys(A),
-    champ: (id, cls) => svg('-8 -14 116 126', A[id](), cls),
-    item: (id, cls) => svg('0 0 48 48', T[id](), cls),
+    champ: (id, cls) => pic(id, cls), pet: (id, cls) => pic(`pet_${id}`, cls), item: (id, cls) => pic(`do_${id}`, cls),
+    emoji: (id) => svg('0 0 24 24', EMO[id]), pinger: (id) => svg('0 0 24 24', PING[id]),
+    emo: (id) => load(`e:${id}`, () => svg('0 0 24 24', EMO[id]).replace('<svg ', '<svg width="72" height="72" ')), ping: (id) => load(`g:${id}`, () => svg('0 0 24 24', PING[id]).replace('<svg ', '<svg width="72" height="72" ')),
     trait: (id, cls) => svg('0 0 24 24', R[id], cls),
     // Ảnh cho canvas: khung 116 x 126, chân ở y = 120/126
     sprite: (id) => load(`c:${id}`, () => svg('-8 -14 116 126', A[id]()).replace('<svg ', '<svg width="232" height="252" ')),
-    icon: (id) => load(`i:${id}`, () => svg('0 0 48 48', T[id]()).replace('<svg ', '<svg width="64" height="64" ')),
+    icon: (id) => photo(`do_${id}`), face: (id) => photo(id),
   };
 })();

@@ -9,7 +9,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const G0 = require('./game.js');
+const zlib = require('zlib');
+const G0 = require('./game.js'); const D = require('./public/data.js');
 
 const PORT = Number(process.argv[2] || process.env.PORT || 7788);
 const SAVE_DIR = process.env.SAVE_DIR || path.join(__dirname, 'saves');
@@ -19,7 +20,7 @@ const BOT_NAMES = ['Tí', 'Sửu', 'Dần', 'Mão', 'Thìn', 'Tỵ', 'Ngọ', 'M
 
 const rng = { int: (n) => crypto.randomInt(n) };
 const T0 = Date.now(); const now = () => (FAST ? T0 + (Date.now() - T0) * FAST : Date.now());
-const rooms = new Map();
+const rooms = new Map(); const SIGS = new Map(); // SIGS: chống bấm ping liên tục
 const newToken = () => crypto.randomBytes(16).toString('hex');
 
 class HttpError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
@@ -49,6 +50,7 @@ function needSeat(room, tok) { const i = seatOf(room, tok); if (i < 0) bad('Bạ
 const isOnline = (room, i) => [...room.conns].some((c) => c.tok === room.seats[i].tok);
 /** Chủ phòng là ghế đầu; nếu mất mạng thì ghế đang online đầu tiên được bấm thay. */
 function hostSeat(room) { if (!room.seats.length) return -1; const i = room.seats.findIndex((_, k) => isOnline(room, k)); return i < 0 ? 0 : i; }
+const cleanPet = (id) => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(D.PETS, id) ? id : null);
 const needHost = (room, tok) => { if (needSeat(room, tok) !== hostSeat(room)) bad('Chỉ chủ phòng mới làm được việc này.'); };
 
 /* ---------- Gửi trạng thái ---------- */
@@ -64,11 +66,11 @@ function push(room, conn) {
   const me = seatOf(room, conn.tok); const g = room.game;
   write(conn, {
     k: 'all', code: room.code, me, host: hostSeat(room), gameId: room.gameId, opt: room.opt, hold: room.hold, now: now(),
-    seats: room.seats.map((s, i) => ({ name: s.name, online: isOnline(room, i) })), ...talk(room, conn),
+    seats: room.seats.map((s, i) => ({ name: s.name, pet: s.pet || null, online: isOnline(room, i) })), ...talk(room, conn),
     links: conn.local ? addresses().map((a) => ({ label: a.label, vpn: a.vpn, url: `http://${a.ip}:${PORT}/?room=${room.code}` })) : null,
     game: g && {
       phase: g.phase, stage: g.stage, round: g.round, no: g.no, at: g.at, until: g.until, speed: g.speed, pve: G0.isPve(g),
-      players: g.players.map(G0.pub), mine: me >= 0 ? G0.priv(g.players[me]) : null,
+      players: g.players.map(G0.pub), mine: me >= 0 ? G0.priv(g.players[me], g) : null, next: g.next,
       fights: g.fights.map((f) => ({ a: f.a, b: f.b, ghost: f.ghost, seed: f.seed, A: f.A, B: f.B, aug: f.aug, stage: f.stage })),
       fair: g.fair && { slots: g.fair.slots, waves: g.fair.waves, wave: g.fair.wave, done: g.fair.done },
     },
@@ -142,7 +144,7 @@ const api = {
       rooms.delete(old.code);
     }
     const room = makeRoom(newCode()); const tok = newToken();
-    room.seats.push({ name, tok }); rooms.set(room.code, room); saveSoon(room);
+    room.seats.push({ name, tok, pet: cleanPet(b.pet) }); rooms.set(room.code, room); saveSoon(room);
     return { room: room.code, tok };
   },
   join(b) {
@@ -150,7 +152,7 @@ const api = {
     if (room.game) bad('Ván đã bắt đầu. Bạn có thể ngồi lại ghế đang trống hoặc vào xem.');
     if (room.seats.length >= MAX_SEATS) bad('Phòng đã đủ 8 người.');
     if (room.seats.some((s) => s.name.toLowerCase() === name.toLowerCase())) bad('Tên này đã có người dùng trong phòng.');
-    const tok = newToken(); room.seats.push({ name, tok });
+    const tok = newToken(); room.seats.push({ name, tok, pet: cleanPet(b.pet) });
     room.opt.total = Math.max(room.opt.total, room.seats.length);
     changed(room);
     return { room: room.code, tok };
@@ -188,7 +190,7 @@ const api = {
   start(b) {
     const room = getRoom(b.room); needHost(room, b.tok);
     if (room.game) bad('Ván đã bắt đầu rồi.');
-    const seats = room.seats.map((s) => ({ name: s.name })); const names = BOT_NAMES.slice();
+    const seats = room.seats.map((s) => ({ name: s.name, pet: s.pet })); const names = BOT_NAMES.slice();
     while (seats.length < Math.max(2, room.opt.total)) seats.push({ name: `Bot ${names.splice(rng.int(names.length), 1)[0]}`, bot: true, skill: room.opt.skill });
     room.game = G0.create(seats, room.opt, rng, now()); room.gameId++; room.hold = false; room.stop = 0;
     setAuto(room); changed(room);
@@ -215,7 +217,23 @@ const api = {
     G0.act(room.game, me, b.action, rng);
     const p = room.game.players[me]; room.touched = Date.now();
     if (b.action.t === 'pick') changed(room, false); else room.dirty.add(me); // phiên chợ: ai cũng phải thấy ngay con nào vừa bị lấy
-    return { p: G0.pub(p), mine: G0.priv(p), no: room.game.no };
+    return { p: G0.pub(p), mine: G0.priv(p, room.game), no: room.game.no };
+  },
+  pet(b) {
+    const room = getRoom(b.room); const me = needSeat(room, b.tok); const pet = cleanPet(b.pet); if (!pet) bad('Không có linh thú này.');
+    room.seats[me].pet = pet; if (room.game) room.game.players[me].pet = pet;
+    changed(room); return {};
+  },
+  /** Tín hiệu thoáng qua: ping lên bàn, cảm xúc, linh thú chạy. Không lưu, chỉ chuyển cho cả phòng. */
+  sig(b) {
+    const room = getRoom(b.room); const me = needSeat(room, b.tok); const g = room.game; if (!g) return {};
+    const seat = room.seats[me]; const t = Date.now(); const box = SIGS.get(seat.tok) || { n: 10, at: t }; SIGS.set(seat.tok, box);
+    box.n = Math.min(10, box.n + (t - box.at) / 350); box.at = t; if (box.n < 1) bad('Từ từ thôi, bạn gửi nhanh quá.', 429); box.n--;
+    const has = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); const num = (v, m) => (Number.isFinite(v) && Math.abs(v) <= m ? Math.round(v * 100) / 100 : bad('Vị trí không hợp lệ.'));
+    const o = { k: 'sig', t: b.t, p: me };
+    if (b.t === 'ping') { if (!has(D.PINGS, b.v) || !g.players[b.on]) bad('Tín hiệu không hợp lệ.'); Object.assign(o, { v: b.v, on: b.on, x: num(b.x, 7), z: num(b.z, 7) }); } else if (b.t === 'emo') { if (!has(D.EMOTES, b.v)) bad('Tín hiệu không hợp lệ.'); o.v = b.v; } else if (b.t === 'di') { if (!Number.isInteger(b.on) || !g.players[b.on]) bad('Tín hiệu không hợp lệ.'); Object.assign(o, { on: b.on, x: num(b.x, 7), z: num(b.z, 7) }); } else bad('Tín hiệu không hợp lệ.');
+    for (const c of room.conns) write(c, o);
+    return {};
   },
   chat(b) {
     const room = getRoom(b.room); const me = needSeat(room, b.tok);
@@ -246,8 +264,18 @@ function openEvents(req, res, q) {
 const FILES = {
   '/': ['index.html', 'text/html'], '/index.html': ['index.html', 'text/html'],
   '/app.js': ['app.js', 'text/javascript'], '/art.js': ['art.js', 'text/javascript'], '/data.js': ['data.js', 'text/javascript'], '/sim.js': ['sim.js', 'text/javascript'], '/view.js': ['view.js', 'text/javascript'],
-  '/style.css': ['style.css', 'text/css'],
+  '/style.css': ['style.css', 'text/css'], '/scene.js': ['scene.js', 'text/javascript'], '/lib/three.js': ['lib/three.js', 'text/javascript'],
+  '/models/quan.glb': ['models/quan.glb', 'model/gltf-binary'], '/models/ban.glb': ['models/ban.glb', 'model/gltf-binary'],
 };
+for (const f of fs.readdirSync(path.join(__dirname, 'public', 'img'))) if (f.endsWith('.webp')) FILES[`/img/${f}`] = [`img/${f}`, 'image/webp'];
+/** Đọc 1 lần rồi giữ trong bộ nhớ, file đổi thì đọc lại. Có ETag nên tải lại trang không phải tải lại mô hình. */
+const cached = new Map();
+async function fileOf(name) {
+  const file = path.join(__dirname, 'public', name); const st = await fs.promises.stat(file); const tag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`; const old = cached.get(name);
+  if (old && old.tag === tag) return old;
+  const raw = await fs.promises.readFile(file); const o = { tag, raw, gz: /\.webp$/.test(name) ? null : await new Promise((ok, no) => { zlib.gzip(raw, { level: 6 }, (e, z) => (e ? no(e) : ok(z))); }) };
+  cached.set(name, o); return o;
+}
 const HEAD = {
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-cache',
   'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
@@ -281,14 +309,17 @@ const server = http.createServer(async (req, res) => {
     const m = /^\/api\/([a-z]+)$/.exec(url.pathname);
     if (m && req.method === 'GET') {
       if (m[1] === 'events') return openEvents(req, res, url.searchParams);
+      if (m[1] === 'ping') return json(200, {});
       if (m[1] === 'room') return json(200, roomInfo(url.searchParams.get('room')));
     }
     if (m && req.method === 'POST' && Object.prototype.hasOwnProperty.call(api, m[1])) return json(200, api[m[1]](await readBody(req)));
     const f = req.method === 'GET' && Object.prototype.hasOwnProperty.call(FILES, url.pathname) ? FILES[url.pathname] : null;
     if (!f) return json(404, { error: 'Không có trang này.' });
-    const data = await fs.promises.readFile(path.join(__dirname, 'public', f[0]));
-    res.writeHead(200, { ...HEAD, 'Content-Type': `${f[1]}; charset=utf-8` });
-    res.end(data);
+    const d = await fileOf(f[0]); const head = { ...HEAD, ETag: d.tag, Vary: 'Accept-Encoding' };
+    if (req.headers['if-none-match'] === d.tag) { res.writeHead(304, head); return res.end(); }
+    const gz = d.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || ''); const body = gz ? d.gz : d.raw;
+    res.writeHead(200, { ...head, 'Content-Type': /^text/.test(f[1]) ? `${f[1]}; charset=utf-8` : f[1], 'Content-Length': body.length, ...(gz ? { 'Content-Encoding': 'gzip' } : {}) });
+    res.end(body);
   } catch (e) {
     if (res.headersSent) return res.end();
     if (e instanceof HttpError) return json(e.code, { error: e.message });
