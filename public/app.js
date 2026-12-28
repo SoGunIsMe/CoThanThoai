@@ -10,7 +10,7 @@
 
   let code = null; let tok = ''; let es = null;
   let S = null; let G = null; let view = 0; let skew = 0;
-  let log = []; let chat = []; let feed = []; let gameId = -1; let fightKey = ''; let shownEnd = -1; let hoverUnit = null; let hideAug = false; let waveKey = ''; let tool = null; let net = 0; let dealt = ''; let goldWas = 0;
+  let log = []; let chat = []; let feed = []; let gameId = -1; let fightKey = ''; let shownEnd = -1; let hoverUnit = null; let hideAug = false; let waveKey = ''; let tool = null; let net = null; let dealt = ''; let goldWas = 0;
 
   /* ---------- Tiện ích ---------- */
   const store = { get(k, b = localStorage) { try { return b.getItem(k); } catch (e) { return null; } }, set(k, v, b = localStorage) { try { v === null ? b.removeItem(k) : b.setItem(k, v); } catch (e) { /* trình duyệt chặn lưu */ } } };
@@ -314,7 +314,8 @@
     });
     VIEW.pets = out;
   }
-  const sig = (b) => post('sig', { room: code, tok, ...b }).catch((e) => toast(e.message));
+  /** Của mình thì hiện ngay, không chờ máy chủ vọng lại. */
+  const sig = (b) => { if (G && S.me >= 0) onSig({ ...b, p: S.me }); return post('sig', { room: code, tok, ...b }).catch((e) => toast(e.message)); };
   function petGo(on, x, z) { if (!G || S.me < 0) return; const o = petOf(S.me); Object.assign(o, { on, x, z }); sig({ t: 'di', on, x, z }); }
   function onSig(m) {
     const now = performance.now(); const o = petOf(m.p); const nm = G.players[m.p].name;
@@ -333,7 +334,7 @@
   }
   let mouse = { x: 0, y: 0 }; document.addEventListener('pointermove', (e) => { mouse = { x: e.clientX, y: e.clientY }; }); let wheelAt = 0; document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.wheel') && e.timeStamp !== wheelAt) closeWheel(); }); // cú bấm vừa mở vòng thì không tự đóng
   async function latency() { if (!es || document.hidden) return; const t = performance.now(); try { await fetch('/api/ping', { cache: 'no-store' }); net = Math.round(performance.now() - t); } catch (e) { net = -1; } showNet(); }
-  function showNet() { const el = $('.net'); if (el) { el.textContent = net < 0 ? 'mất mạng' : `${net} ms`; el.className = `tag net ${net < 0 || net > 180 ? 'bad' : net > 80 ? 'mid' : 'good'}`; } }
+  function showNet() { const el = $('.net'); if (el) { el.hidden = net === null; el.textContent = net < 0 ? 'mất mạng' : `${net} ms`; el.className = `tag net ${net < 0 || net > 180 ? 'bad' : net > 80 ? 'mid' : 'good'}`; } }
   setInterval(latency, 4000);
 
   /* ---------- Kéo thả ---------- */
@@ -488,7 +489,7 @@
     es.onmessage = (e) => {
       $('#offline').hidden = true; const m = JSON.parse(e.data);
       if (m.k === 'pub') { if (!G) return; for (const p of m.list) if (p.i !== S.me) G.players[p.i] = p; words(m); return render(); }
-      if (m.k === 'sig') { if (G) onSig(m); return; }
+      if (m.k === 'sig') { if (G && m.p !== S.me) onSig(m); return; }
       if (m.k === 'talk') { words(m); if (G) logs(); return; }
       if (t && m.me < 0) { store.set(`ctt:${code}`, null); store.set(`ctt:${code}`, null, sessionStorage); es.close(); return go(code, 'Bạn không còn ngồi ghế này nữa.'); }
       skew = m.now - Date.now(); const old = G && m.gameId === gameId ? G : null; const turn = !old || (m.game && (m.game.no !== old.no || m.game.phase !== old.phase));
